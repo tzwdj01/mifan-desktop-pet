@@ -33,6 +33,8 @@ export interface StandaloneServerOptions {
   ai?: StandaloneSettingsService;
   /** 正文读取时限，仅供超时测试覆盖。 */
   bodyTimeoutMs?: number;
+  /** 可选：显式传入当前应用版本（检查更新接口用）。 */
+  currentVersion?: string;
 }
 
 /** 已启动的服务。 */

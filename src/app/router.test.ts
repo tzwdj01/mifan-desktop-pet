@@ -83,11 +83,16 @@ test('app rejects untrusted file origins and hosts while authenticated desktop c
     assert.equal(media.status, 200);
     await media.text();
     assert.equal(calls, 2);
-    // 文件来源例外不适用于 AI 设置端点。
+    // 文件来源例外不适用于 AI 设置端点；但允许已鉴权的桌面渲染端调用 check-update。
     assert.equal(
       (await fetch(server.base + '/standalone-ai/settings', { headers: { ...token, Origin: 'null' } })).status,
       403,
     );
+    const updateForbidden = await fetch(server.base + '/standalone-ai/check-update', {
+      headers: { Origin: 'null', 'Sec-Fetch-Site': 'cross-site' },
+    });
+    assert.equal(updateForbidden.status, 403);
+    await updateForbidden.text();
     for (const encoded of ['%63hat', 'ch%61t']) {
       assert.equal((await fetch(server.base + '/dsh-pet-7340/' + encoded)).status, 403);
     }
@@ -195,6 +200,48 @@ test('设置页对话面板脚本：产物缺失时 → 404 并提示重新构�
     const response = await fetch(server.base + '/standalone-ai/chat-panel.js');
     assert.equal(response.status, 404);
     assert.match(await response.text(), /重新构建/);
+  } finally {
+    await server.close();
+  }
+});
+
+test('/standalone-ai/check-update：允许带令牌的 file 渲染端读取版本更新且透传 force 参数', async () => {
+  const seenForce: boolean[] = [];
+  const security = createRequestSecurity();
+  const server = await startRouter([], {
+    security,
+    log: () => {},
+    status: () => ({ ok: true }),
+    landingPage: () => '<html>ok</html>',
+    updateChecker: {
+      async check(force = false) {
+        seenForce.push(force);
+        return {
+          ok: true,
+          currentVersion: '1.0.0',
+          latestVersion: '1.1.0',
+          hasUpdate: true,
+          releaseUrl: 'https://github.com/tzwdj01/mifan-desktop-pet/releases/tag/v1.1.0',
+        };
+      },
+    },
+  });
+  try {
+    const base = `http://127.0.0.1:${server.port}`;
+    const res = await fetch(`${base}/standalone-ai/check-update?force=1`, {
+      headers: {
+        'X-DSH-Pet-Token': security.token,
+        Origin: 'null',
+        'Sec-Fetch-Site': 'cross-site',
+      },
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('access-control-allow-origin'), '*');
+    const data = (await res.json()) as { ok: boolean; latestVersion: string; hasUpdate: boolean };
+    assert.equal(data.ok, true);
+    assert.equal(data.latestVersion, '1.1.0');
+    assert.equal(data.hasUpdate, true);
+    assert.deepEqual(seenForce, [true]);
   } finally {
     await server.close();
   }

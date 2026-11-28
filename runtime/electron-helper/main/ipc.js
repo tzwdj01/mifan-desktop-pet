@@ -170,6 +170,15 @@ function registerIpc({ ipcMain, petWindows, shell, openTarget, petRoute }) {
     openSite(url);
   });
 
+  // 独立模式「检查更新」打开官方 GitHub Releases 页面：严格限制前缀，绝不代开任意外链。
+  ipcMain.on('pet:open-external-release', (event, payload) => {
+    const url = payload && typeof payload === 'object' ? String(payload.url || '') : '';
+    if (!/^https:\/\/github\.com\/tzwdj01\/mifan-desktop-pet\/releases(?:\/|$)/.test(url)) return;
+    shell.openExternal(url).catch((error) => {
+      console.error('[dsh-pet-desktop-helper] openExternalRelease failed:', error);
+    });
+  });
+
   // 只叫窗口、不改去向：被别的窗口挡住时把主窗口提到前台。
   ipcMain.on('pet:focus-host', () => {
     if (openTarget !== 'desktop') return;

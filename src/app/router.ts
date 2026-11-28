@@ -10,11 +10,13 @@
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import type { UpdateChecker } from '../host/update-check.ts';
 import type { RegisteredRoute } from '../standalone/context.ts';
 import { boundedRequest, MAX_REQUEST_BYTES, MAX_SETTINGS_BYTES } from '../standalone/request-body.ts';
 import { rejectRequest, type RequestSecurity } from '../standalone/request-security.ts';
 import {
   balanceHandler,
+  checkUpdateHandler,
   modelsHandler,
   settingsHandler,
   testAsrHandler,
@@ -35,6 +37,10 @@ interface RouterDeps {
   landingPage(port: number): string;
   /** 对话面板脚本来源；缺省读包内 `lib/chat-panel.js`，测试可注入。 */
   chatPanelScript?: () => string | undefined;
+  /** 可选当前版本（检查更新接口用）。 */
+  currentVersion?: string;
+  /** 可选注入更新检查器（测试用）。 */
+  updateChecker?: UpdateChecker;
 }
 
 /**
@@ -52,6 +58,10 @@ export function startRouter(
   const asrTester = testAsrHandler(deps.ai);
   const models = modelsHandler(deps.ai);
   const balance = balanceHandler(deps.ai);
+  const checkUpdate = checkUpdateHandler({
+    currentVersion: deps.currentVersion,
+    checker: deps.updateChecker,
+  });
   /** 独立模式自带的 AI 路由：路径即处理器的查表，条目再多也不会把分支嵌套加深。 */
   const aiRoutes: Record<string, typeof settings> = {
     '/standalone-ai/settings': settings,
@@ -59,6 +69,7 @@ export function startRouter(
     '/standalone-ai/test-asr': asrTester,
     '/standalone-ai/models': models,
     '/standalone-ai/balance': balance,
+    '/standalone-ai/check-update': checkUpdate,
   };
   let boundPort = 0;
 
@@ -75,8 +86,9 @@ export function startRouter(
         ? url.pathname === candidate.path
         : url.pathname === candidate.path || url.pathname.startsWith(`${candidate.path}/`),
     );
-    // 只有插件路由接受来自 file 渲染端的请求，且仍需它自己的凭证。
-    if (!deps.security.authorize(req, res, !!route)) return;
+    const isUpdateCheck = url.pathname === '/standalone-ai/check-update';
+    // 插件路由与桌宠右键检查更新接受来自 file 渲染端的请求，且仍需它自己的凭证。
+    if (!deps.security.authorize(req, res, !!route || isUpdateCheck)) return;
     const method = req.method ?? 'GET';
     if (method === 'OPTIONS') {
       res.writeHead(204);
@@ -131,6 +143,9 @@ export function startRouter(
       }
       const aiHandler = aiRoutes[url.pathname];
       if (aiHandler) {
+        if (url.pathname === '/standalone-ai/check-update') {
+          res.setHeader('access-control-allow-origin', '*');
+        }
         await aiHandler(request, res);
         return;
       }

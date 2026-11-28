@@ -15,7 +15,14 @@ import { MAX_REQUEST_BYTES, MAX_SETTINGS_BYTES, boundedRequest } from '../reques
 import { type StandaloneLogger } from '../context.ts';
 import { DEFAULT_STANDALONE_PORT, PORT_SCAN_LIMIT } from './options.ts';
 import type { StandaloneServer, StandaloneServerOptions } from './options.ts';
-import { balanceHandler, modelsHandler, settingsHandler, testAsrHandler, testHandler } from './handlers.ts';
+import {
+  balanceHandler,
+  checkUpdateHandler,
+  modelsHandler,
+  settingsHandler,
+  testAsrHandler,
+  testHandler,
+} from './handlers.ts';
 import { fail, matches, sendAsset, sendIcon, sendJson } from './respond.ts';
 
 /** 组装请求分发器：先处理探针、设置页与停机，再交给插件路由。 */
@@ -28,6 +35,7 @@ function dispatch(
   const asrTester = testAsrHandler(options.ai);
   const models = modelsHandler(options.ai);
   const balance = balanceHandler(options.ai);
+  const checkUpdate = checkUpdateHandler({ currentVersion: options.currentVersion });
   return (req, res, pathname) => {
     const method = req.method ?? 'GET';
     if (method === 'OPTIONS') {
@@ -122,6 +130,10 @@ function dispatch(
     }
     if (pathname === '/standalone-ai/balance') {
       void balance(req, res).catch((error: unknown) => fail(res, error, options.logger));
+      return;
+    }
+    if (pathname === '/standalone-ai/check-update') {
+      void checkUpdate(req, res).catch((error: unknown) => fail(res, error, options.logger));
       return;
     }
     const route = options.routes.find((candidate) => matches(candidate, pathname));

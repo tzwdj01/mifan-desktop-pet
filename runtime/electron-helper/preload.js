@@ -53,6 +53,10 @@ contextBridge.exposeInMainWorld('petBridge', {
   openDshSite(url) {
     ipcRenderer.send('pet:open-site', { url });
   },
+  // 右键「检查更新」命中新版本时，由主进程校验 GitHub Releases 前缀后用系统浏览器打开下载页。
+  openExternalRelease(url) {
+    ipcRenderer.send('pet:open-external-release', { url });
+  },
   // 只把 DSH 主窗口提到前台：走应用自注册的 dsh:// 协议（单实例锁会让它聚焦），被别的窗口挡住也有效。
   // 主进程按宿主形态门控：只有桌面应用宿主才真发，web 形态下发它会把桌面版拉起来。
   focusDshHost() {

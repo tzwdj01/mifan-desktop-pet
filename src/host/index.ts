@@ -23,6 +23,7 @@ import { createPetLookup } from './plugin/pet-lookup.ts';
 import { createDownloadReport } from './plugin/download-report.ts';
 import { createWorkStatusBridge } from './plugin/work-status-bridge.ts';
 import { registerTodoReminders } from './plugin/todo-reminders.ts';
+import { startCodexWatch } from './codex-watch.ts';
 import { DEEPSEEK_OFFICIAL_PROVIDER_ID } from './balance/providers/deepseek-official.ts';
 import { ensureDeepseekAsrProvider } from './voice/builtin-deepseek-asr.ts';
 import { ensureDeepseekTtsProvider } from './voice/builtin-deepseek-tts.ts';
@@ -261,12 +262,28 @@ export function apply(ctx: any): void {
     waiterCount: () => state.waiterCount(),
   });
 
+  const codexWatchEnabled =
+    process.env.DSH_PET_CODEX_WATCH !== '0' &&
+    (process.env.DSH_PET_IN_PROCESS === '1' ||
+      process.env.DSH_PET_APP_MODE === '1' ||
+      process.env.DSH_PET_CODEX_WATCH === '1');
+  const codexWatch = codexWatchEnabled
+    ? startCodexWatch({
+        workStatus,
+        publishWorkStatus,
+        pushNotifyFrame,
+        nextSeq: nextExternalWorkSeq,
+        log,
+      })
+    : undefined;
+
   registerLifecycle({
     ctx,
     lock,
     markDisposed,
     playback,
     state,
+    stopCodexWatch: codexWatch ? () => codexWatch.stop() : undefined,
     stopDownloadSlotTimer,
     stopHelper,
     stopWorkStatusFlush,

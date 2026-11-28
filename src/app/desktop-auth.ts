@@ -54,7 +54,7 @@ export function installDesktopAuth(session: DesktopSession, origin: string, rend
       const page = frame ? new URL(frame.url) : undefined;
       if (
         target.origin === origin &&
-        target.pathname.startsWith(ROUTE_SEGMENT + '/') &&
+        (target.pathname.startsWith(ROUTE_SEGMENT + '/') || target.pathname === '/standalone-ai/check-update') &&
         frame?.parent === null &&
         page?.protocol === 'file:' &&
         page.origin === 'null' &&

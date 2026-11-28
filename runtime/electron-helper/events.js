@@ -552,4 +552,27 @@ function startLoops() {
     setTimeout(() => void stateLoop(), hit && stateLongPoll ? 0 : 1000);
   };
   void stateLoop();
+
+  // 独立应用首窗启动 15 秒后静默检查一次更新；只有真的发现新版才弹温柔气泡提示，无网静默跳过。
+  if (OPEN_TARGET === 'standalone' && CONFIG.petIndex === 0) {
+    setTimeout(() => {
+      fetch(ORIGIN + '/standalone-ai/check-update', { cache: 'no-store' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (!data || !data.ok || !data.hasUpdate) return;
+          for (const s of sprites) {
+            s.showWhisper(
+              '发现米饭新版本 v' + data.latestVersion + ' 啦！右键「检查更新」可前往下载喵~',
+              undefined,
+              undefined,
+              10000,
+              false,
+            );
+          }
+        })
+        .catch(() => {
+          /* 启动静默检查失败不打扰用户 */
+        });
+    }, 15000);
+  }
 }

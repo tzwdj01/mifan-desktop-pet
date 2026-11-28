@@ -10,7 +10,7 @@
 export function globalsScript(): string {
   return `
 function globalCards() {
-  return [globalFlagsCard, voiceCard, fontCard, physicsCard, motionCard, modelCard, memoryCard, environmentCard, advancedCard];
+  return [globalFlagsCard, voiceCard, fontCard, physicsCard, motionCard, modelCard, memoryCard, environmentCard, codexBridgeCard, updateCard, advancedCard];
 }
 
 function setGlobal(key, value) {
@@ -274,6 +274,69 @@ function pathRows() {
     }
   }
   return rows.length ? rows : [make('p', { class: 'empty', text: '读不到落盘位置信息。' })];
+}
+
+function codexBridgeCard() {
+  return card('AI 编程工作状态联动（Codex / 通用 Hook）', '打开上方对应宠物的「工作状态联动」开关后，米饭会自动陪伴你写代码。', [
+    make('p', {
+      class: 'fieldHint',
+      text: '1. 内置 Codex 联动（免配置）：本机使用 Codex CLI / ChatGPT App（含通过 ccswitch 切换模型与中转站）时，米饭会自动只读监听 ~/.codex/sessions/ 的思考、改代码、运行命令、等待确认与完成事件，绝不修改 config.toml 或 notify 配置。',
+    }),
+    make('p', {
+      class: 'fieldHint',
+      text: '2. 通用外部 Hook 脚本：其他编程工具或自定义流水线可执行仓库内 node scripts/agent-hook.mjs <thinking|working|result|waiting|success|error|clear> [任务说明] 实时驱动米饭工作状态。',
+    }),
+  ]);
+}
+
+function updateCard() {
+  const status = make('span', { class: 'status', id: 'g-update-status', role: 'status', 'aria-live': 'polite' });
+  const link = make('a', {
+    id: 'g-update-link',
+    class: 'btn ghost',
+    text: '前往发布页下载',
+    target: '_blank',
+    rel: 'noopener noreferrer',
+    hidden: true,
+  });
+  const btn = button('检查更新', async () => {
+    btn.disabled = true;
+    link.hidden = true;
+    setStatus(status, '正在查询 GitHub Releases…');
+    try {
+      const response = await fetch('/standalone-ai/check-update?force=1', {
+        method: 'GET',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'X-DSH-Pet-Token': TOKEN },
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data) {
+        setStatus(status, '检查更新失败（本机接口返回 HTTP ' + response.status + '）', 'error');
+        return;
+      }
+      if (data.releaseUrl) link.setAttribute('href', String(data.releaseUrl));
+      if (!data.ok) {
+        setStatus(status, data.message || '检查更新失败，请稍后重试。', 'error');
+        link.hidden = false;
+        return;
+      }
+      if (data.hasUpdate) {
+        setStatus(status, '发现新版本 v' + data.latestVersion + '（当前 v' + data.currentVersion + '）！', 'ok');
+        link.hidden = false;
+      } else {
+        setStatus(status, '已是最新版本 v' + data.currentVersion + ' 喵～', 'ok');
+      }
+    } catch (error) {
+      setStatus(status, '检查更新失败：' + (error && error.message ? error.message : String(error)), 'error');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  btn.id = 'g-update-btn';
+  return card('版本与更新', '检查 GitHub Releases 是否有新版米饭安装包（仅主动检查，不自动下载）。', [
+    make('div', { class: 'testRow' }, [btn, link, status]),
+  ]);
 }
 
 function advancedCard() {

@@ -53,9 +53,9 @@ Object.assign(PetSprite.prototype, {
       if (this.sleeping) tools.push({ label: '起来', action: 'wake', hint: S.SLEEP_HOTKEY_HINT });
       else tools.push({ label: '睡觉', action: 'sleep', hint: S.SLEEP_HOTKEY_HINT });
     }
-    // 动作树之后是维护类：独立应用精简掉 DSH 网页显示位置分支，只留重载配置与回到初始位置。
+    // 动作树之后是维护类：独立应用精简掉 DSH 网页显示位置分支，只留检查更新、重载配置与回到初始位置。
     const tail = [
-      ...(OPEN_TARGET === 'standalone' ? [] : [S.displayMenuBranch()]),
+      ...(OPEN_TARGET === 'standalone' ? [{ label: '检查更新', action: 'check-update' }] : [S.displayMenuBranch()]),
       // 重载配置：请宿主重启桌面 Helper，全部窗口按最新配置重建。维护动作，排在回到初始位置之前。
       { label: '重载配置', action: 'reload' },
       { label: '回到初始位置', action: 'home' },
@@ -112,6 +112,10 @@ Object.assign(PetSprite.prototype, {
     }
     if (leaf.action === 'open-site') {
       if (window.petBridge) window.petBridge.openDshSite(ORIGIN); // 系统默认浏览器打开（等效 Ctrl+点击链接）
+      return;
+    }
+    if (leaf.action === 'check-update') {
+      this.checkUpdateFromMenu();
       return;
     }
     if (leaf.action === 'show-balance') {
@@ -393,6 +397,41 @@ Object.assign(PetSprite.prototype, {
     fetch(BASE + '/reload', { method: 'POST' }).catch((e) => {
       console.warn('[dsh-pet] 重载配置请求失败（宿主不可达？）', e);
     });
+  },
+
+  /** 右键「检查更新」：强制向本机 /standalone-ai/check-update?force=1 询查 GitHub 最新版本。 */
+  checkUpdateFromMenu() {
+    fetch(ORIGIN + '/standalone-ai/check-update?force=1', { cache: 'no-store' })
+      .then((res) => res.json())
+      .then((data) => {
+        if (data && data.hasUpdate) {
+          this.showWhisper(
+            '发现新版本 v' + data.latestVersion + ' 啦！正在打开下载页喵~',
+            undefined,
+            undefined,
+            8000,
+            false,
+          );
+          if (window.petBridge && typeof window.petBridge.openExternalRelease === 'function') {
+            window.petBridge.openExternalRelease(data.releaseUrl);
+          }
+          return;
+        }
+        if (data && data.ok) {
+          this.showWhisper('米饭已经是最新版啦（v' + data.currentVersion + '）喵~', undefined, undefined, 6000, false);
+          return;
+        }
+        this.showWhisper(
+          '检查更新失败：' + ((data && data.message) || '网络不可达'),
+          undefined,
+          undefined,
+          6000,
+          false,
+        );
+      })
+      .catch(() => {
+        this.showWhisper('检查更新失败：暂时连不上本机服务', undefined, undefined, 6000, false);
+      });
   },
 
   // 「显示位置」菜单：改这一只宠物的 display，写它自己的配置，再由宿主重载生效。取值直接来自菜单项，

@@ -63,6 +63,7 @@ async function run(logger: StandaloneLogger, options: { port: number }): Promise
     port: options.port,
     security,
     ai,
+    currentVersion: packageVersion(packageRoot),
     status: () => ({
       name: 'dsh-pet-standalone',
       pid: process.pid,
@@ -115,6 +116,9 @@ async function run(logger: StandaloneLogger, options: { port: number }): Promise
   process.on('SIGTERM', () => requestShutdown('SIGTERM'));
 
   // 这一句里注册路由表、状态仓与桌面 Helper（含 bridge 管道）。
+  if (process.env.DSH_PET_CODEX_WATCH === undefined) {
+    process.env.DSH_PET_CODEX_WATCH = '1';
+  }
   apply(context.ctx);
 
   let pets: Record<string, unknown>[] = [];

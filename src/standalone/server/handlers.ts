@@ -1,12 +1,16 @@
 /**
- * 内置路由处理器：设置页、连通性自检与模型清单。
+ * 内置路由处理器：设置页、连通性自检、模型清单与版本检查。
  *
  * 不负责分发与监听；请求体已由上层解析并限长。
  * 必须始终成立：设置页只回本机数据，绝不回显凭据。
  * @module dsh-pet/src/standalone/server/handlers
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { publicSettings, validateSettings, type StandaloneSettingsService } from '../settings.ts';
 import { type IncomingMessage, type ServerResponse } from 'node:http';
+import { PACKAGE_ROOT } from '../../host/paths.ts';
+import { createUpdateChecker, type UpdateChecker } from '../../host/update-check.ts';
 import { rejectRequest } from '../request-security.ts';
 import type { ModelDiscoveryInput } from '../ai-provider/types.ts';
 import { sendJson } from './respond.ts';
@@ -177,5 +181,48 @@ export function balanceHandler(
     } catch {
       sendJson(res, 200, { ok: false, provider: '', reason: 'fetch-error', message: '余额查询失败' });
     }
+  };
+}
+
+/** 读取当前包版本号（优先调用方传入，其次 PACKAGE_ROOT/package.json）。 */
+function readCurrentPackageVersion(): string {
+  try {
+    const parsed = JSON.parse(readFileSync(join(PACKAGE_ROOT, 'package.json'), 'utf8')) as { version?: unknown };
+    return typeof parsed.version === 'string' && parsed.version.trim() ? parsed.version.trim() : '1.0.0';
+  } catch {
+    return '0.0.0';
+  }
+}
+
+/**
+ * 创建 GitHub Releases 检查更新处理器（GET `?force=1`）。
+ *
+ * @param options - 可选当前版本号或自定义检查器（单测注入）。
+ * @returns 处理请求的异步函数。
+ */
+export function checkUpdateHandler(options?: {
+  currentVersion?: string;
+  checker?: UpdateChecker;
+}): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
+  const checker =
+    options?.checker ??
+    createUpdateChecker({
+      currentVersion: options?.currentVersion ?? readCurrentPackageVersion(),
+    });
+  return async (req, res) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      rejectRequest(res, 405, '仅支持 GET');
+      return;
+    }
+    let force = false;
+    try {
+      const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+      const flag = url.searchParams.get('force');
+      force = flag === '1' || flag === 'true';
+    } catch {
+      /* 忽略畸形查询参数，按非强制处理 */
+    }
+    const result = await checker.check(force);
+    sendJson(res, 200, result);
   };
 }
