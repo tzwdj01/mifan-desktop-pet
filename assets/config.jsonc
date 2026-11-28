@@ -84,7 +84,7 @@
       "size": 420,
       "balanceEnabled": false,
       "whisperEnabled": true,
-      "workStatusEnabled": false,
+      "workStatusEnabled": true,
       "fixedEnabled": false,
       "display": "desktop",
       "position": {
@@ -155,7 +155,7 @@
     "events": {
       "balance": ["待机呼吸", "待机呼吸", "待机呼吸", "待机呼吸", "待机呼吸", "待机呼吸"],
       "whisper": ["碎碎念-歪头喵喵", "碎碎念-趴桌叹气", "碎碎念-晃尾巴吐槽"],
-      "workStatus": ["待机呼吸", "待机呼吸", "待机呼吸", "待机呼吸", "待机呼吸", "待机呼吸"]
+      "workStatus": ["东张西望转向", "踩键盘捣乱", "舔毛洗脸", "揣手手发呆", "点击-蹭蹭开心", "点击-吓一跳炸毛"]
     },
     "sleep": [
       {

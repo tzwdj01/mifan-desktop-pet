@@ -12,7 +12,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-4caf50.svg)](./LICENSE)
 [![Based on dsh-pet](https://img.shields.io/badge/Based%20on-dsh--pet-6e7781)](https://github.com/PC2005-cloud/dsh-pet)
 
-[⬇️ 下载最新版安装包（macOS / Windows）](https://github.com/tzwdj01/mifan-desktop-pet/releases/latest) · [🎭 动作与表情图鉴](#-动态效果精选预览) · [🎙️ AI 与语音配置](#-能听能说的独立-ai-与语音体验) · [🛠️ 本地开发](#️-本地开发与构建)
+[⬇️ 下载最新版安装包（macOS / Windows）](https://github.com/tzwdj01/mifan-desktop-pet/releases/latest) · [💻 Codex 编程陪伴](#-ai-编程陪伴联动codex--ccswitch--通用-hook) · [🎭 动作与表情图鉴](#-动态效果精选预览) · [🎙️ AI 与语音配置](#-能听能说的独立-ai-与语音体验) · [🛠️ 本地开发](#️-本地开发与构建)
 
 </div>
 
@@ -224,6 +224,47 @@
 - **语音识别（ASR · OpenAI 兼容）**：完整支持 `/v1/audio/transcriptions` 标准端点（SiliconFlow SenseVoice、Groq Whisper、OpenAI Whisper 或本地免鉴权 Faster-Whisper / FunASR）：
   - 支持一键 **「填入上方对话地址」** 或开启 **「留空时沿用上方对话模型地址与密钥」**；
   - 内置 **0.1s 静音 WAV 连通性测试（`POST /standalone-ai/test-asr`）**，按住对话窗麦克风即可语音转写输入。
+
+---
+
+## 💻 AI 编程陪伴联动（Codex + ccswitch / 通用 Hook）
+
+米饭现已默认开启 **「工作状态联动」**（可在设置页单只宠物卡片中随时开关），并内置两种零侵入接入方式：
+
+### 1. Codex（ChatGPT App / Codex CLI + ccswitch）免配置开箱即用
+
+- 启动 `MifanPet` 后，内置只读监听器会轻量监听 `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` 的实时追加事件：
+  - **开始思考 / 深度推理**（`thinking`）→ 东张西望思考气泡
+  - **执行命令 / 编辑文件 / 调用工具**（`working`）→ 狂踩键盘打工 + 工具名提示
+  - **工具返回整理结果**（`result`）→ 舔毛收爪整理成果
+  - **等待审批 / 用户输入**（`waiting`）→ 揣手手盯梢等你确认
+  - **任务顺利完成 / 中断报错**（`success` / `error`）→ 开心蹭蹭或吓一跳炸毛（15 秒后自动回空闲）
+- **完全不改动 `~/.codex/config.toml`**：保留用户原有的 `notify`（如 ChatGPT Computer Use）配置，也完全不受 `ccswitch` 切换模型服务商/中转站影响；启动时会自动跳过历史旧会话，不会重放旧气泡。
+
+### 2. 通用外部 Hook 脚本（其他 Coding Agent / 自定义工作流）
+
+应用启动后会自动导出本机端口与进程能力令牌到 `~/.dsh/dsh-pet/standalone-runtime.json`，仓库内置零依赖脚本 [`scripts/agent-hook.mjs`](./scripts/agent-hook.mjs)：
+
+```bash
+# 手动触发/测试 6 档状态与清除回空闲
+node scripts/agent-hook.mjs thinking "正在分析问题…"
+node scripts/agent-hook.mjs working "正在重构接口"
+node scripts/agent-hook.mjs result "单测跑通啦"
+node scripts/agent-hook.mjs waiting "等你确认下一步"
+node scripts/agent-hook.mjs success "全部搞定！"
+node scripts/agent-hook.mjs error "编译报错需要看看"
+node scripts/agent-hook.mjs clear
+```
+
+- 支持通过标准输入解析 Codex / Claude / Antigravity Hooks（`UserPromptSubmit` / `PreToolUse` / `PostToolUse` / `Notification` / `Stop`）JSON 事件，可使用可选助手 `node scripts/install-codex-hook.mjs`（同样不改 `config.toml`）。桌面未启动或超时时自动以退出码 `0` 静默返回，绝不阻塞主流程。
+
+---
+
+## 🔄 应用内检查更新
+
+- **右键菜单检查**：右键米饭 → **「检查更新」**，发现新版本时会气泡提示并一键打开 GitHub Releases 下载页。
+- **设置页版本卡片**：设置页底部新增 **「版本与更新」** 卡片，可随时手动检测最新版本并跳转发布页。
+- **启动温和提醒**：应用启动约 15 秒后静默检查一次缓存版本，仅当检测到更高版本时在米饭头顶轻弹一条气泡提示（无网不报错、绝不后台静默下载）。
 
 ---
 
