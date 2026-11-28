@@ -33,9 +33,11 @@ function createTray({
   callbackUrl,
   isBridge,
   appMode,
+  openTarget,
   petRoute,
   platform,
   helperDir,
+  onCheckUpdate,
 }) {
   const isDesktopDisplay = (display) => display === 'desktop' || display === 'both';
 
@@ -116,6 +118,11 @@ function createTray({
         console.error('[dsh-pet-desktop-helper] tray quit failed:', String(e && e.message ? e.message : e));
       });
     };
+    const checkUpdateItem =
+      openTarget === 'standalone' && typeof onCheckUpdate === 'function'
+        ? [{ label: '检查更新', click: () => onCheckUpdate() }]
+        : [];
+    const footerItems = [...checkUpdateItem, ...(canQuit ? [{ label: '退出', click: quitApp }] : [])];
     return Menu.buildFromTemplate([
       ...pets.map((pet) => ({
         label: pet.name || pet.id,
@@ -123,7 +130,7 @@ function createTray({
         checked: isDesktopDisplay(pet.display),
         click: () => traySetPetDisplay(pet.id, toggleDisplay(pet.display)),
       })),
-      ...(canQuit ? [{ type: 'separator' }, { label: '退出', click: quitApp }] : []),
+      ...(footerItems.length > 0 ? [{ type: 'separator' }, ...footerItems] : []),
     ]);
   }
 

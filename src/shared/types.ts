@@ -222,6 +222,10 @@ export interface ClientConfig {
    *  （含 display 为 web/none 的），勾选即可切回桌面；false = 不建。
    *  缺失默认 true。关掉后「把不在桌面的宠物叫回桌面」在桌面侧没有入口，只能走设置页或网页端右键菜单。 */
   trayEnabled: boolean;
+  /** 是否定期自动检查 GitHub Releases 更新（默认 true）。 */
+  updateCheckEnabled?: boolean;
+  /** 自动检查更新间隔小时数（可选 1 / 3 / 6 / 12 / 24，默认 6）。 */
+  updateCheckIntervalHours?: number;
   /** 碎碎念配图开关：true = 每次从表情包池随机抽 1 张连同文本显示（碎碎念无上下文，故随机） */
   whisperImageEnabled: boolean;
   /** 对话配图开关：true = 把表情包清单交模型按语境选 1 张（可不选），false = 纯文本 */

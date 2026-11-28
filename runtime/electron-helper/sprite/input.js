@@ -247,7 +247,8 @@ Object.assign(PetSprite.prototype, {
       this.todoOpen ||
       this.balanceClickable() ||
       this.workClickable() ||
-      this.whisperClickable()
+      this.whisperClickable() ||
+      this.updateClickable()
     );
   },
 
@@ -271,6 +272,11 @@ Object.assign(PetSprite.prototype, {
   /** 说话气泡此刻是否可点：它正占着气泡槽就有内容，点下去是戳破。 */
   whisperClickable() {
     return this.bubbleSlot === 'whisper' && !!this.whisperView;
+  },
+
+  /** 更新提醒气泡此刻是否可点：提供「前往下载 / 忽略此版本」按钮。 */
+  updateClickable() {
+    return this.bubbleSlot === 'update' && !!(this.updateOn && this.updateInfo);
   },
 
   /**

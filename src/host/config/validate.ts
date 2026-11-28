@@ -7,7 +7,7 @@
  */
 import { FONT_SIZE_MAX, FONT_SIZE_MIN } from '../../shared/fonts.ts';
 import { VOICE_ID_PATTERN } from '../voice/types.ts';
-import { FONT_FAMILY_SET } from './constants.ts';
+import { FONT_FAMILY_SET, UPDATE_CHECK_INTERVAL_SET } from './constants.ts';
 
 /** 内置玩法动画的槽位数：`animations.baifan` 必须恰好这么多个（顺序是玩法契约，见 shared/types 的 Animations）。 */
 const ACTIVITY_SLOTS = 5;
@@ -240,6 +240,10 @@ export function topFieldValid(key: string, value: unknown): boolean {
     case 'trayEnabled':
       // 桌面模式系统托盘开关（main 条目顶层；helper 读它决定建不建托盘图标）
       return typeof value === 'boolean';
+    case 'updateCheckEnabled':
+      return typeof value === 'boolean';
+    case 'updateCheckIntervalHours':
+      return typeof value === 'number' && Number.isInteger(value) && UPDATE_CHECK_INTERVAL_SET.has(value);
     case 'animations':
       return animationsValid(value);
     case 'animationWeights':

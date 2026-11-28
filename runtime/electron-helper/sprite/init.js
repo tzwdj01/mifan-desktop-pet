@@ -182,6 +182,10 @@ Object.assign(PetSprite.prototype, {
         this.openWorkSession();
         return;
       }
+      if (this.updateClickable()) {
+        e.stopPropagation();
+        return;
+      }
       if (!this.balanceClickable()) return;
       e.stopPropagation();
       e.preventDefault();

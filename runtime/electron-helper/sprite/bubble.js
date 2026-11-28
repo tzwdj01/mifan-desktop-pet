@@ -60,11 +60,12 @@ Object.assign(PetSprite.prototype, {
       this.syncInputBusy();
       return;
     }
-    // 气泡单槽：同一时刻只显示一个（优先级：终态任务 > 碎碎念/对话 > 余额 > 非终态任务）。
+    // 气泡单槽：同一时刻只显示一个（优先级：终态任务 > 更新提醒 > 碎碎念/对话 > 余额 > 非终态任务）。
     // 终态任务不让位：完成/失败气泡只活 10s，被顶掉就彻底看不到；非终态气泡常驻，让位零损失。
     // 工作气泡与碎碎念同款样式（宽度自适应 + 自动换行）；配图标记交给 CSS（带图时取消 min-width）。
     // 图片 URL 与视频同规则：传 BASE 前缀（桌面是 file:// 页面，必须绝对地址），素材根同理。
     const workOn = !!(this.workOn && this.workText);
+    const updateOn = !!(this.updateOn && this.updateInfo);
     const whisperOn = !!(this.whisperOn && this.whisperView);
     const balanceOn = !!(this.bubbleOn && this.balanceView);
     const envOn = !!(this.envOn && this.envState);
@@ -72,15 +73,17 @@ Object.assign(PetSprite.prototype, {
     const slot =
       workTerminal && workOn
         ? 'work'
-        : whisperOn
-          ? 'whisper'
-          : balanceOn
-            ? 'balance'
-            : envOn
-              ? 'env'
-              : workOn
-                ? 'work'
-                : 'none';
+        : updateOn
+          ? 'update'
+          : whisperOn
+            ? 'whisper'
+            : balanceOn
+              ? 'balance'
+              : envOn
+                ? 'env'
+                : workOn
+                  ? 'work'
+                  : 'none';
     // 记住当前槽位：点击处理在 init.js，必须知道「现在显示的是哪一种气泡」才能分清翻页与跳会话。
     this.bubbleSlot = slot;
     // 配图两种形态二选一：url 用完整地址，image 按素材根拼表情包路径；样式/class 共用。
@@ -92,16 +95,17 @@ Object.assign(PetSprite.prototype, {
         : null;
     this.bubble.classList.toggle(
       'is-whisper',
-      // 余额「文字说明」也套紧凑变体：字号更小、宽度下限更窄，多行说明更紧凑
-      slot === 'whisper' || slot === 'work' || (slot === 'balance' && this.balanceWrap),
+      // 余额「文字说明」与更新提醒也套紧凑变体：字号更小、宽度下限更窄，多行说明更紧凑
+      slot === 'whisper' || slot === 'work' || slot === 'update' || (slot === 'balance' && this.balanceWrap),
     );
     this.bubble.classList.toggle(S.MEME_BUBBLE_CLASS, !!whisperImg);
     // 可点/展开两个状态类：可点 → 气泡参与命中区（见 syncInputRegions）；index>0 → 更宽的盒与紧凑字号。
     // 展开态仅内置 windows 的窗口明细与用量页使用；custom 各页是对等页面，翻页不切紧凑字号。
     const isCustom = !!(this.balanceState && S.customViews(this.balanceState));
     const workClickable = this.workClickable();
-    // 说话气泡同样可点：点下去就是戳破（分流在 init.js，动作是 popWhisper）。
-    const clickable = (slot === 'balance' && this.balanceClickable()) || workClickable || this.whisperClickable();
+    // 说话气泡与更新提醒按钮区同样可点（命中区注册进 syncInputRegions，避免鼠标穿透）。
+    const clickable =
+      (slot === 'balance' && this.balanceClickable()) || workClickable || this.whisperClickable() || slot === 'update';
     const expanded = slot === 'balance' && clickable && !isCustom && this.balanceViewIndex > 0;
     this.bubble.classList.toggle('is-clickable', clickable);
     this.bubble.classList.toggle('is-expanded', expanded);
@@ -118,6 +122,44 @@ Object.assign(PetSprite.prototype, {
       line.className = 'pet-bub-row';
       line.textContent = this.workText;
       this.bubble.appendChild(line);
+    } else if (slot === 'update') {
+      const info = this.updateInfo;
+      const line = document.createElement('div');
+      line.className = 'pet-bub-row';
+      line.textContent = '发现米饭新版本 v' + info.latestVersion + ' 啦（当前 v' + info.currentVersion + '）喵～';
+      this.bubble.appendChild(line);
+      if (info.notes) {
+        const sub = document.createElement('div');
+        sub.className = 'pet-bub-row pet-bub-sub';
+        sub.textContent = String(info.notes).split('\n')[0].slice(0, 60);
+        this.bubble.appendChild(sub);
+      }
+      const actions = document.createElement('div');
+      actions.className = 'pet-bub-actions';
+      const downloadBtn = document.createElement('button');
+      downloadBtn.type = 'button';
+      downloadBtn.className = 'pet-bub-btn is-primary';
+      downloadBtn.textContent = '前往下载';
+      downloadBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (window.petBridge && typeof window.petBridge.openExternalRelease === 'function') {
+          window.petBridge.openExternalRelease(info.releaseUrl);
+        }
+        this.hideUpdateNotice();
+      });
+      const ignoreBtn = document.createElement('button');
+      ignoreBtn.type = 'button';
+      ignoreBtn.className = 'pet-bub-btn';
+      ignoreBtn.textContent = '忽略此版本';
+      ignoreBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const handler = this.updateIgnoreHandler;
+        const ver = info.latestVersion;
+        this.hideUpdateNotice();
+        if (typeof handler === 'function') void handler(ver);
+      });
+      actions.append(downloadBtn, ignoreBtn);
+      this.bubble.appendChild(actions);
     } else if (slot === 'whisper') {
       // 配图（shared 生成的 <img> + 共用样式）：先看图再读话
       if (whisperImg) this.bubble.appendChild(whisperImg);
@@ -327,5 +369,35 @@ Object.assign(PetSprite.prototype, {
     wrap.className = 'pet-env-icon';
     wrap.appendChild(svg);
     return wrap;
+  },
+
+  /** 展示「发现新版本」操作气泡（25 秒后自动收起；点按钮后立刻收起）。 */
+  showUpdateNotice(info, onIgnore) {
+    if (!info || !info.latestVersion) return;
+    if (this.updateTimer !== undefined && this.updateTimer !== null) {
+      window.clearTimeout(this.updateTimer);
+      this.updateTimer = null;
+    }
+    this.updateOn = true;
+    this.updateInfo = info;
+    this.updateIgnoreHandler = typeof onIgnore === 'function' ? onIgnore : null;
+    this.renderBubble();
+    this.updateTimer = window.setTimeout(() => {
+      this.updateTimer = null;
+      this.hideUpdateNotice();
+    }, 25000);
+  },
+
+  /** 收起「发现新版本」气泡并恢复底层气泡展示。 */
+  hideUpdateNotice() {
+    if (this.updateTimer !== undefined && this.updateTimer !== null) {
+      window.clearTimeout(this.updateTimer);
+      this.updateTimer = null;
+    }
+    if (!this.updateOn && !this.updateInfo) return;
+    this.updateOn = false;
+    this.updateInfo = null;
+    this.updateIgnoreHandler = null;
+    this.renderBubble();
   },
 });

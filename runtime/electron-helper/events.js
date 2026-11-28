@@ -499,6 +499,7 @@ async function pollStateOnce() {
       else if (change.path === 'sections.env') applyEnvLeaf(change.leaf);
       else if (change.path === 'sections.workStatus') applyWorkStatusLeaf(change.leaf);
       else if (change.path === 'sections.menu') applyMenuLeaf(change.leaf);
+      else if (change.path === 'sections.config') void applyConfigRefresh();
       else if (change.path.startsWith('pets.') && change.path.endsWith('.say')) {
         // 宠物 id 允许含点号：按前缀/后缀切片，绝不 split('.')
         applySayLeaf(change.path.slice('pets.'.length, -'.say'.length), change.leaf);
@@ -523,6 +524,84 @@ async function pollStateOnce() {
   } catch {
     /* 轻量轮询失败静默：下一拍再试 */
     return false;
+  }
+}
+
+async function fetchUpdateStatus(params) {
+  const qs = new URLSearchParams();
+  if (params && params.force) qs.set('force', '1');
+  if (params && params.intervalHours) qs.set('intervalHours', String(params.intervalHours));
+  const query = qs.toString();
+  const res = await fetch(ORIGIN + '/standalone-ai/check-update' + (query ? '?' + query : ''), {
+    cache: 'no-store',
+  });
+  if (!res.ok) return null;
+  return res.json();
+}
+
+async function persistIgnoreVersion(version) {
+  await fetch(ORIGIN + '/standalone-ai/update-ignore', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ version }),
+  }).catch(() => undefined);
+}
+
+function showUpdateNoticeForSprites(result, targetSprite) {
+  const targets = targetSprite ? [targetSprite] : sprites;
+  const onIgnore = (version) => {
+    if (updateScheduler) return updateScheduler.ignore(version);
+    return persistIgnoreVersion(version);
+  };
+  for (const s of targets) s.showUpdateNotice(result, onIgnore);
+}
+
+async function runManualUpdateCheck(targetSprite) {
+  const recipient = targetSprite || sprites[0];
+  try {
+    const data = updateScheduler
+      ? await updateScheduler.checkNow()
+      : await fetchUpdateStatus({
+          force: true,
+          intervalHours: config ? config.updateCheckIntervalHours : undefined,
+        });
+    if (data && data.ok && data.hasUpdate) {
+      showUpdateNoticeForSprites(data, targetSprite);
+      return;
+    }
+    if (!recipient) return;
+    if (data && data.ok) {
+      recipient.showWhisper('米饭已经是最新版啦（v' + data.currentVersion + '）喵~', undefined, undefined, 6000, false);
+      return;
+    }
+    recipient.showWhisper(
+      '检查更新失败：' + ((data && data.message) || '网络不可达'),
+      undefined,
+      undefined,
+      6000,
+      false,
+    );
+  } catch {
+    if (recipient) {
+      recipient.showWhisper('检查更新失败：暂时连不上本机服务', undefined, undefined, 6000, false);
+    }
+  }
+}
+
+async function applyConfigRefresh() {
+  try {
+    const cfg = await loadConfig();
+    config = cfg;
+    S.setVoiceConfig(cfg.voiceName, cfg.voiceVolume);
+    document.documentElement.style.setProperty('--dsh-pet-font-family', S.fontStackOf(cfg.font.family));
+    if (updateScheduler) {
+      updateScheduler.reconfigure({
+        enabled: cfg.updateCheckEnabled,
+        intervalHours: cfg.updateCheckIntervalHours,
+      });
+    }
+  } catch {
+    /* 配置热刷新失败静默：下次保存或重启时会再读取 */
   }
 }
 
@@ -553,26 +632,21 @@ function startLoops() {
   };
   void stateLoop();
 
-  // 独立应用首窗启动 15 秒后静默检查一次更新；只有真的发现新版才弹温柔气泡提示，无网静默跳过。
+  // 独立应用首窗：启动 15 秒后检查一次，之后按用户配置小时间隔周期轮询，关闭开关立即停定时器。
   if (OPEN_TARGET === 'standalone' && CONFIG.petIndex === 0) {
-    setTimeout(() => {
-      fetch(ORIGIN + '/standalone-ai/check-update', { cache: 'no-store' })
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data) => {
-          if (!data || !data.ok || !data.hasUpdate) return;
-          for (const s of sprites) {
-            s.showWhisper(
-              '发现米饭新版本 v' + data.latestVersion + ' 啦！右键「检查更新」可前往下载喵~',
-              undefined,
-              undefined,
-              10000,
-              false,
-            );
-          }
-        })
-        .catch(() => {
-          /* 启动静默检查失败不打扰用户 */
-        });
-    }, 15000);
+    updateScheduler = S.createUpdateScheduler({
+      config: {
+        enabled: config ? config.updateCheckEnabled !== false : true,
+        intervalHours: config ? config.updateCheckIntervalHours : 6,
+      },
+      runCheck: ({ force, intervalHours }) => fetchUpdateStatus({ force, intervalHours }),
+      onNotify: (data) => showUpdateNoticeForSprites(data),
+      onIgnore: (version) => persistIgnoreVersion(version),
+    });
+    if (window.petBridge && typeof window.petBridge.onCheckUpdate === 'function') {
+      window.petBridge.onCheckUpdate(() => {
+        void runManualUpdateCheck(sprites[0]);
+      });
+    }
   }
 }

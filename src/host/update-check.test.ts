@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { compareSemver, createUpdateChecker, RELEASES_PAGE_URL } from './update-check.ts';
 
@@ -88,4 +91,83 @@ test('createUpdateChecker 拦截非预期跳转域名并吞掉网络异常', asy
   const offline = await offlineChecker.check();
   assert.equal(offline.ok, false);
   assert.equal(offline.hasUpdate, false);
+});
+
+test('createUpdateChecker 持久化 stateFile、支持 status() 与 ignoreVersion() 忽略逻辑', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mifan-update-state-'));
+  const stateFile = join(dir, 'update-state.json');
+  try {
+    let clock = 1_700_000_000_000;
+    let calls = 0;
+    let latestTag = 'v1.2.0';
+
+    const checkerA = createUpdateChecker({
+      currentVersion: '1.1.0',
+      stateFile,
+      now: () => clock,
+      ttlMs: 6 * 3600_000,
+      fetchImpl: async () => {
+        calls += 1;
+        return new Response(
+          JSON.stringify({
+            tag_name: latestTag,
+            html_url: 'https://github.com/tzwdj01/mifan-desktop-pet/releases/tag/' + latestTag,
+          }),
+          { status: 200 },
+        );
+      },
+    });
+
+    // 初始未检查：status() 不发外网请求
+    const initialStatus = checkerA.status?.();
+    assert.equal(calls, 0);
+    assert.equal(initialStatus?.lastCheckedAt, undefined);
+    assert.equal(initialStatus?.hasUpdate, false);
+
+    // 首次检查落地 lastCheckedAt 与结果
+    const checked = await checkerA.check(false);
+    assert.equal(calls, 1);
+    assert.equal(checked.hasUpdate, true);
+    assert.equal(checked.latestVersion, '1.2.0');
+    assert.ok(checked.lastCheckedAt);
+    assert.equal(checked.ignored, undefined);
+
+    // 忽略 1.2.0 后：status() 与新建实例 check(false) 均保留 ignored=true
+    const afterIgnore = checkerA.ignoreVersion?.('v1.2.0');
+    assert.equal(afterIgnore?.ignoredVersion, '1.2.0');
+    assert.equal(afterIgnore?.ignored, true);
+
+    clock += 60_000;
+    const checkerB = createUpdateChecker({
+      currentVersion: '1.1.0',
+      stateFile,
+      now: () => clock,
+      ttlMs: 6 * 3600_000,
+      fetchImpl: async () => {
+        calls += 1;
+        return new Response(JSON.stringify({ tag_name: latestTag }), { status: 200 });
+      },
+    });
+    const persisted = checkerB.status?.();
+    assert.equal(persisted?.ignoredVersion, '1.2.0');
+    assert.equal(persisted?.ignored, true);
+    assert.equal(calls, 1);
+
+    // 走 Disk Seeded Cache：不发起网络请求直接命中
+    const cachedCheck = await checkerB.check(false);
+    assert.equal(cachedCheck.cached, true);
+    assert.equal(cachedCheck.ignored, true);
+    assert.equal(calls, 1);
+
+    // 传入较短 ttlOverrideMs（如用户调小间隔）且远端发布 v1.3.0 时：触发请求并解除忽略标记
+    clock += 3600_000;
+    latestTag = 'v1.3.0';
+    const nextCheck = await checkerB.check(false, 1800_000);
+    assert.equal(calls, 2);
+    assert.equal(nextCheck.latestVersion, '1.3.0');
+    assert.equal(nextCheck.hasUpdate, true);
+    assert.equal(nextCheck.ignored, undefined);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

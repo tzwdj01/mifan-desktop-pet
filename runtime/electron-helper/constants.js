@@ -167,6 +167,7 @@ let balanceNoticeKey = null; // 上次已提示的不可用原因（reason:provi
 let workTick = 0; // 工作状态联动 tick：/state 的 sections.workStatus counter 变化才递增
 let bootTimer = null;
 let loopsStarted = false;
+let updateScheduler = null;
 
 // 调试钩子：冒烟自检与排障用（错误/配置/气泡/菜单状态）
 window.__dshPetDebug = {

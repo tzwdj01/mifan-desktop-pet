@@ -262,6 +262,35 @@
         pointer-events: auto;
         cursor: pointer;
       }
+      .pet-bub-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 6px;
+      }
+      .pet-bub-btn {
+        appearance: none;
+        border: 1px solid rgba(90, 74, 62, 0.25);
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.9);
+        color: #5a4a3e;
+        font-family: inherit;
+        font-size: calc(var(--f) * 0.78);
+        line-height: 1.3;
+        padding: 3px 9px;
+        cursor: pointer;
+      }
+      .pet-bub-btn:hover {
+        background: #fff7eb;
+      }
+      .pet-bub-btn.is-primary {
+        border-color: #d97706;
+        background: #f59e0b;
+        color: #ffffff;
+      }
+      .pet-bub-btn.is-primary:hover {
+        background: #d97706;
+      }
       /* 收起态宽度上限 10.989em 排不下四列，展开态单独给一档更宽的：21em（60% 字号下 ≈265px）。
          整体缩到收起字号的 60%：--f 是盒内所有尺寸的锚点（字号/内边距/圆角/进度条高度全跟着它缩） */
       .pet-bubble.is-expanded {

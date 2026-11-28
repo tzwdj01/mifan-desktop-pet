@@ -121,6 +121,7 @@ async function boot(): Promise<void> {
     status,
     landingPage,
     currentVersion: packageVersion(packageRoot),
+    updateStateFile: join(dshHomeDir(), 'dsh-pet', 'update-state.json'),
   });
   port = server.port;
   const origin = `http://127.0.0.1:${port}`;

@@ -10,7 +10,8 @@ import { join } from 'node:path';
 import { publicSettings, validateSettings, type StandaloneSettingsService } from '../settings.ts';
 import { type IncomingMessage, type ServerResponse } from 'node:http';
 import { PACKAGE_ROOT } from '../../host/paths.ts';
-import { createUpdateChecker, type UpdateChecker } from '../../host/update-check.ts';
+import { createUpdateChecker, RELEASES_PAGE_URL, type UpdateChecker } from '../../host/update-check.ts';
+import { UPDATE_CHECK_INTERVAL_SET } from '../../host/config/constants.ts';
 import { rejectRequest } from '../request-security.ts';
 import type { ModelDiscoveryInput } from '../ai-provider/types.ts';
 import { sendJson } from './respond.ts';
@@ -194,35 +195,105 @@ function readCurrentPackageVersion(): string {
   }
 }
 
+/** 按入参解析或创建一个共享的更新检查器实例。 */
+export function resolveUpdateChecker(options?: {
+  currentVersion?: string;
+  checker?: UpdateChecker;
+  stateFile?: string;
+}): UpdateChecker {
+  if (options?.checker) return options.checker;
+  return createUpdateChecker({
+    currentVersion: options?.currentVersion ?? readCurrentPackageVersion(),
+    stateFile: options?.stateFile,
+  });
+}
+
 /**
- * 创建 GitHub Releases 检查更新处理器（GET `?force=1`）。
+ * 创建 GitHub Releases 检查更新处理器（GET `?force=1` / `?cachedOnly=1` / `?intervalHours=`）。
  *
- * @param options - 可选当前版本号或自定义检查器（单测注入）。
+ * @param options - 可选当前版本号、状态文件路径或自定义检查器（单测注入）。
  * @returns 处理请求的异步函数。
  */
 export function checkUpdateHandler(options?: {
   currentVersion?: string;
   checker?: UpdateChecker;
+  stateFile?: string;
 }): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
-  const checker =
-    options?.checker ??
-    createUpdateChecker({
-      currentVersion: options?.currentVersion ?? readCurrentPackageVersion(),
-    });
+  const fallbackVersion = options?.currentVersion ?? readCurrentPackageVersion();
+  const checker = resolveUpdateChecker(options);
   return async (req, res) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       rejectRequest(res, 405, '仅支持 GET');
       return;
     }
     let force = false;
+    let cachedOnly = false;
+    let ttlOverrideMs: number | undefined;
     try {
       const url = new URL(req.url ?? '/', 'http://127.0.0.1');
       const flag = url.searchParams.get('force');
       force = flag === '1' || flag === 'true';
+      const cachedFlag = url.searchParams.get('cachedOnly');
+      cachedOnly = cachedFlag === '1' || cachedFlag === 'true';
+      const hoursParam = url.searchParams.get('intervalHours');
+      const hours = hoursParam !== null ? Number(hoursParam) : NaN;
+      if (Number.isInteger(hours) && UPDATE_CHECK_INTERVAL_SET.has(hours)) {
+        // 留 60s 宽限，确保按间隔定时检查不被 6h 默认缓存挡住。
+        ttlOverrideMs = Math.max(0, hours * 60 * 60 * 1000 - 60 * 1000);
+      }
     } catch {
       /* 忽略畸形查询参数，按非强制处理 */
     }
-    const result = await checker.check(force);
+    if (cachedOnly) {
+      const status = checker.status
+        ? checker.status()
+        : { ok: true, currentVersion: fallbackVersion, hasUpdate: false, releaseUrl: RELEASES_PAGE_URL };
+      sendJson(res, 200, status);
+      return;
+    }
+    const result = await checker.check(force, ttlOverrideMs);
     sendJson(res, 200, result);
+  };
+}
+
+/**
+ * 创建「忽略此版本更新」处理器（POST `{ version }`）。
+ *
+ * @param options - 可选当前版本号、状态文件路径或自定义检查器。
+ * @returns 处理请求的异步函数。
+ */
+export function ignoreUpdateHandler(options?: {
+  currentVersion?: string;
+  checker?: UpdateChecker;
+  stateFile?: string;
+}): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
+  const fallbackVersion = options?.currentVersion ?? readCurrentPackageVersion();
+  const checker = resolveUpdateChecker(options);
+  return async (req, res) => {
+    if (req.method !== 'POST') {
+      rejectRequest(res, 405, '仅支持 POST');
+      return;
+    }
+    try {
+      const body = (await readJsonBody(req)) as { version?: unknown } | null;
+      const version = typeof body?.version === 'string' ? body.version.trim().replace(/^v/i, '') : '';
+      if (!version) {
+        rejectRequest(res, 400, '缺少要忽略的版本号');
+        return;
+      }
+      const result = checker.ignoreVersion
+        ? checker.ignoreVersion(version)
+        : {
+            ok: true,
+            currentVersion: fallbackVersion,
+            hasUpdate: false,
+            releaseUrl: RELEASES_PAGE_URL,
+            ignoredVersion: version,
+            ignored: true,
+          };
+      sendJson(res, 200, result);
+    } catch {
+      rejectRequest(res, 400, '请求格式无效');
+    }
   };
 }

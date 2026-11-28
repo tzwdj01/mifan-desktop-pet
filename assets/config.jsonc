@@ -51,6 +51,8 @@
   "clickSoundEnabled": true,
   "confineToScreen": true,
   "trayEnabled": true,
+  "updateCheckEnabled": true,
+  "updateCheckIntervalHours": 6,
   "environmentCity": "",
   "workStatusTexts": [
     ["竖起耳朵偷听主人干嘛呢……", "歪头思索中，别催本喵~", "本喵先舔口毛想想……"],

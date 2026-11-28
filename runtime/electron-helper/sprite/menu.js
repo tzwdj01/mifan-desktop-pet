@@ -399,39 +399,9 @@ Object.assign(PetSprite.prototype, {
     });
   },
 
-  /** 右键「检查更新」：强制向本机 /standalone-ai/check-update?force=1 询查 GitHub 最新版本。 */
+  /** 右键「检查更新」：强制向本机 /standalone-ai/check-update?force=1 询查 GitHub 最新版本并弹交互气泡。 */
   checkUpdateFromMenu() {
-    fetch(ORIGIN + '/standalone-ai/check-update?force=1', { cache: 'no-store' })
-      .then((res) => res.json())
-      .then((data) => {
-        if (data && data.hasUpdate) {
-          this.showWhisper(
-            '发现新版本 v' + data.latestVersion + ' 啦！正在打开下载页喵~',
-            undefined,
-            undefined,
-            8000,
-            false,
-          );
-          if (window.petBridge && typeof window.petBridge.openExternalRelease === 'function') {
-            window.petBridge.openExternalRelease(data.releaseUrl);
-          }
-          return;
-        }
-        if (data && data.ok) {
-          this.showWhisper('米饭已经是最新版啦（v' + data.currentVersion + '）喵~', undefined, undefined, 6000, false);
-          return;
-        }
-        this.showWhisper(
-          '检查更新失败：' + ((data && data.message) || '网络不可达'),
-          undefined,
-          undefined,
-          6000,
-          false,
-        );
-      })
-      .catch(() => {
-        this.showWhisper('检查更新失败：暂时连不上本机服务', undefined, undefined, 6000, false);
-      });
+    void runManualUpdateCheck(this);
   },
 
   // 「显示位置」菜单：改这一只宠物的 display，写它自己的配置，再由宿主重载生效。取值直接来自菜单项，

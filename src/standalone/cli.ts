@@ -64,6 +64,7 @@ async function run(logger: StandaloneLogger, options: { port: number }): Promise
     security,
     ai,
     currentVersion: packageVersion(packageRoot),
+    updateStateFile: join(home, 'dsh-pet', 'update-state.json'),
     status: () => ({
       name: 'dsh-pet-standalone',
       pid: process.pid,

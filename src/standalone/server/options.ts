@@ -35,6 +35,8 @@ export interface StandaloneServerOptions {
   bodyTimeoutMs?: number;
   /** 可选：显式传入当前应用版本（检查更新接口用）。 */
   currentVersion?: string;
+  /** 可选：更新状态持久化文件路径。 */
+  updateStateFile?: string;
 }
 
 /** 已启动的服务。 */

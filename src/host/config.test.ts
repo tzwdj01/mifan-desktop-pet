@@ -444,6 +444,52 @@ describe('saveUserConfig —— 系统托盘开关（trayEnabled）', () => {
   });
 });
 
+describe('saveUserConfig & readAllConfig —— 自动检查更新开关与间隔', () => {
+  test('updateCheckEnabled 非布尔与 updateCheckIntervalHours 非白名单均整包拒绝', () => {
+    assert.equal(saveUserConfig({ pets: PETS, updateCheckEnabled: 'true' }, undefined), null);
+    for (const badInterval of [0, -1, 2, 5, 48, 1.5, '6']) {
+      assert.equal(saveUserConfig({ pets: PETS, updateCheckIntervalHours: badInterval }, undefined), null);
+    }
+  });
+
+  test('允许 1/3/6/12/24 小时与布尔开关保存，未传字段保留磁盘旧值', () => {
+    for (const hours of [1, 3, 6, 12, 24]) {
+      const saved = saveUserConfig(
+        { pets: PETS, updateCheckEnabled: false, updateCheckIntervalHours: hours },
+        undefined,
+      ) as Record<string, unknown>;
+      assert.equal(saved.updateCheckEnabled, false);
+      assert.equal(saved.updateCheckIntervalHours, hours);
+    }
+    const preserved = saveUserConfig(
+      { pets: PETS },
+      { updateCheckEnabled: false, updateCheckIntervalHours: 12 },
+    ) as Record<string, unknown>;
+    assert.equal(preserved.updateCheckEnabled, false);
+    assert.equal(preserved.updateCheckIntervalHours, 12);
+  });
+
+  test('readAllConfig 合法取用户层，非法回落默认 true / 6', () => {
+    const valid = readAllConfig(
+      withBase(
+        { updateCheckEnabled: true, updateCheckIntervalHours: 6 },
+        { updateCheckEnabled: false, updateCheckIntervalHours: 24 },
+      ),
+    );
+    assert.equal(valid.main.updateCheckEnabled, false);
+    assert.equal(valid.main.updateCheckIntervalHours, 24);
+
+    const invalid = readAllConfig(
+      withBase(
+        { updateCheckEnabled: true, updateCheckIntervalHours: 6 },
+        { updateCheckEnabled: 'no', updateCheckIntervalHours: 5 },
+      ),
+    );
+    assert.equal(invalid.main.updateCheckEnabled, true);
+    assert.equal(invalid.main.updateCheckIntervalHours, 6);
+  });
+});
+
 describe('saveUserConfig —— 天气城市覆盖（environmentCity）', () => {
   test('非法值整包拒绝：非字符串与超长都不收', () => {
     assert.equal(saveUserConfig({ pets: PETS, environmentCity: 42 }, undefined), null);

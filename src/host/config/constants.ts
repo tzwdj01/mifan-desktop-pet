@@ -14,6 +14,11 @@ const CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as cons
 
 export const CORNER_SET: ReadonlySet<string> = new Set(CORNERS);
 
+/** 自动检查更新间隔（小时）白名单 */
+export const UPDATE_CHECK_INTERVAL_HOURS = [1, 3, 6, 12, 24] as const;
+
+export const UPDATE_CHECK_INTERVAL_SET: ReadonlySet<number> = new Set(UPDATE_CHECK_INTERVAL_HOURS);
+
 /** display 白名单（导出：宿主路由 POST /pet-display 写单只宠物的显示位置时复用同一份枚举）。
  *  唯一来源是 shared/config 的 PET_DISPLAYS，读写两侧必须同一份规则，不在路由里另写一个 Set。 */
 export const PET_DISPLAY_SET: ReadonlySet<string> = new Set(PET_DISPLAYS);
@@ -69,6 +74,8 @@ export const GLOBAL_DEFAULT_KEYS = [
   'whisperModel',
   'chatModel',
   'eventsRefreshSec',
+  'updateCheckEnabled',
+  'updateCheckIntervalHours',
 ] as const;
 
 /** 已告警过的 文件:字段（进程内去重：同一问题只告警一次，避免每请求刷屏；重启重置） */

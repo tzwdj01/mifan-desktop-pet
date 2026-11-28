@@ -289,7 +289,16 @@ function codexBridgeCard() {
   ]);
 }
 
+function formatCheckTimestamp(iso) {
+  if (!iso || typeof iso !== 'string') return '尚未检查';
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return '尚未检查';
+  return new Date(ts).toLocaleString();
+}
+
 function updateCard() {
+  const g = state.globals;
+  const lastTime = make('p', { class: 'fieldHint', id: 'g-update-last-time', text: '上次检查时间：读取中…' });
   const status = make('span', { class: 'status', id: 'g-update-status', role: 'status', 'aria-live': 'polite' });
   const link = make('a', {
     id: 'g-update-link',
@@ -299,7 +308,33 @@ function updateCard() {
     rel: 'noopener noreferrer',
     hidden: true,
   });
-  const btn = button('检查更新', async () => {
+  const applyTelemetry = (data) => {
+    lastTime.textContent = '上次检查时间：' + formatCheckTimestamp(data && data.lastCheckedAt);
+    if (data && data.releaseUrl) link.setAttribute('href', String(data.releaseUrl));
+    if (!data || data.ok === false) {
+      setStatus(status, '上次检查结果：' + ((data && data.message) || '检查更新失败，请稍后重试。'), 'error');
+      link.hidden = false;
+      return;
+    }
+    if (!data.lastCheckedAt && !data.latestVersion) {
+      link.hidden = true;
+      setStatus(status, '上次检查结果：尚未检查');
+      return;
+    }
+    if (data.hasUpdate) {
+      const ignoredNote = data.ignored ? '（已选择忽略此版本提醒）' : '';
+      setStatus(
+        status,
+        '上次检查结果：发现新版本 v' + data.latestVersion + '（当前 v' + data.currentVersion + '）' + ignoredNote,
+        'ok',
+      );
+      link.hidden = false;
+      return;
+    }
+    link.hidden = true;
+    setStatus(status, '上次检查结果：已是最新版本 v' + data.currentVersion + ' 喵～', 'ok');
+  };
+  const btn = button('立即检查', async () => {
     btn.disabled = true;
     link.hidden = true;
     setStatus(status, '正在查询 GitHub Releases…');
@@ -315,18 +350,7 @@ function updateCard() {
         setStatus(status, '检查更新失败（本机接口返回 HTTP ' + response.status + '）', 'error');
         return;
       }
-      if (data.releaseUrl) link.setAttribute('href', String(data.releaseUrl));
-      if (!data.ok) {
-        setStatus(status, data.message || '检查更新失败，请稍后重试。', 'error');
-        link.hidden = false;
-        return;
-      }
-      if (data.hasUpdate) {
-        setStatus(status, '发现新版本 v' + data.latestVersion + '（当前 v' + data.currentVersion + '）！', 'ok');
-        link.hidden = false;
-      } else {
-        setStatus(status, '已是最新版本 v' + data.currentVersion + ' 喵～', 'ok');
-      }
+      applyTelemetry(data);
     } catch (error) {
       setStatus(status, '检查更新失败：' + (error && error.message ? error.message : String(error)), 'error');
     } finally {
@@ -334,7 +358,45 @@ function updateCard() {
     }
   });
   btn.id = 'g-update-btn';
-  return card('版本与更新', '检查 GitHub Releases 是否有新版米饭安装包（仅主动检查，不自动下载）。', [
+
+  void fetch('/standalone-ai/check-update?cachedOnly=1', {
+    method: 'GET',
+    credentials: 'same-origin',
+    cache: 'no-store',
+    headers: { 'X-DSH-Pet-Token': TOKEN },
+  })
+    .then((response) => (response && response.ok ? response.json().catch(() => null) : null))
+    .then((data) => {
+      if (data && typeof data.ok === 'boolean') applyTelemetry(data);
+      else lastTime.textContent = '上次检查时间：尚未检查';
+    })
+    .catch(() => {
+      lastTime.textContent = '上次检查时间：尚未检查';
+    });
+
+  return card('版本与更新', '自动定时与手动检查 GitHub Releases 新版米饭安装包（仅提示，不强制下载）。', [
+    toggleRow(
+      'g-update-enabled',
+      '自动检查更新',
+      '启动 15 秒后检查一次，之后按设定间隔静默查询；每个新版本只提醒一次。',
+      g.updateCheckEnabled,
+      (value) => setGlobal('updateCheckEnabled', value),
+    ),
+    selectField(
+      'g-update-interval',
+      '检查间隔',
+      String(g.updateCheckIntervalHours || 6),
+      [
+        { value: '1', label: '每 1 小时' },
+        { value: '3', label: '每 3 小时' },
+        { value: '6', label: '每 6 小时' },
+        { value: '12', label: '每 12 小时' },
+        { value: '24', label: '每 24 小时' },
+      ],
+      (value) => setGlobal('updateCheckIntervalHours', Number(value)),
+      '修改自动检查开关或间隔并点页面底部「保存」后立即生效，无需重启。',
+    ),
+    lastTime,
     make('div', { class: 'testRow' }, [btn, link, status]),
   ]);
 }

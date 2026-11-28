@@ -57,6 +57,10 @@ contextBridge.exposeInMainWorld('petBridge', {
   openExternalRelease(url) {
     ipcRenderer.send('pet:open-external-release', { url });
   },
+  // 托盘「检查更新」触发主宠渲染端执行一次强制检查。
+  onCheckUpdate(cb) {
+    ipcRenderer.on('pet:tray-check-update', () => cb());
+  },
   // 只把 DSH 主窗口提到前台：走应用自注册的 dsh:// 协议（单实例锁会让它聚焦），被别的窗口挡住也有效。
   // 主进程按宿主形态门控：只有桌面应用宿主才真发，web 形态下发它会把桌面版拉起来。
   focusDshHost() {

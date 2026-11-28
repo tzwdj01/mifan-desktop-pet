@@ -98,6 +98,9 @@ const scriptGlobals = {
   workTick: 'writable',
   bootTimer: 'writable',
   loopsStarted: 'writable',
+  updateScheduler: 'writable',
+  loadConfig: 'readonly',
+  runManualUpdateCheck: 'readonly',
   // sprite.js
   PetSprite: 'readonly',
   OPEN_SHORTCUT_HINT: 'readonly',

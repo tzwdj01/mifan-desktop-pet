@@ -1198,6 +1198,7 @@ const SLEEP_ALLOWED_ACTIONS = [
 	"home",
 	"set-display",
 	"reload",
+	"check-update",
 	"third-party"
 ];
 const isSleepAllowedAction = (action) => action !== void 0 && SLEEP_ALLOWED_ACTIONS.includes(action);
@@ -5070,8 +5071,160 @@ async function playManual(text, onPhase) {
 }
 
 //#endregion
+//#region src/shared/update-scheduler.ts
+const ALLOWED_UPDATE_INTERVAL_HOURS = [
+	1,
+	3,
+	6,
+	12,
+	24
+];
+const DEFAULT_UPDATE_CHECK_INTERVAL_HOURS = 6;
+const DEFAULT_UPDATE_STARTUP_DELAY_MS = 15e3;
+const ONE_HOUR_MS = 60 * 60 * 1e3;
+function normalizeUpdateIntervalHours(raw) {
+	const n = typeof raw === "number" ? raw : Number(raw);
+	return ALLOWED_UPDATE_INTERVAL_HOURS.includes(n) ? n : DEFAULT_UPDATE_CHECK_INTERVAL_HOURS;
+}
+/** 去掉前导 v 并修剪空白。 */
+function cleanTag(version) {
+	return typeof version === "string" ? version.trim().replace(/^v/i, "") : "";
+}
+function createUpdateScheduler(options) {
+	const startupDelayMs = typeof options.startupDelayMs === "number" && options.startupDelayMs >= 0 ? options.startupDelayMs : DEFAULT_UPDATE_STARTUP_DELAY_MS;
+	const hourMs = typeof options.hourMs === "number" && options.hourMs > 0 ? options.hourMs : ONE_HOUR_MS;
+	const now = options.now ?? (() => Date.now());
+	const setTimer = options.setTimeoutFn ?? ((fn, ms) => globalThis.setTimeout(fn, ms));
+	const clearTimer = options.clearTimeoutFn ?? ((id) => globalThis.clearTimeout(id));
+	let enabled = options.config.enabled !== false;
+	let intervalHours = normalizeUpdateIntervalHours(options.config.intervalHours);
+	let timerId = null;
+	let disposed = false;
+	let hasAttemptedAutoCheck = false;
+	let lastCheckAt = 0;
+	let inFlightAuto = false;
+	let lastNotifiedVersion = null;
+	let ignoredVersion = null;
+	const clearPendingTimer = () => {
+		if (timerId !== null) {
+			clearTimer(timerId);
+			timerId = null;
+		}
+	};
+	const scheduleAfter = (delayMs) => {
+		clearPendingTimer();
+		if (disposed || !enabled) return;
+		const bounded = Math.max(0, Math.round(delayMs));
+		timerId = setTimer(() => {
+			timerId = null;
+			runAutoCheck();
+		}, bounded);
+	};
+	const shouldNotify = (result) => {
+		if (!result || !result.ok || !result.hasUpdate) return false;
+		if (result.ignored === true) return false;
+		const latest = cleanTag(result.latestVersion);
+		if (!latest) return false;
+		const serverIgnored = cleanTag(result.ignoredVersion);
+		if (ignoredVersion && latest === ignoredVersion) return false;
+		if (serverIgnored && latest === serverIgnored) return false;
+		if (lastNotifiedVersion && latest === lastNotifiedVersion) return false;
+		return true;
+	};
+	const runAutoCheck = async () => {
+		if (disposed || !enabled || inFlightAuto) return;
+		inFlightAuto = true;
+		try {
+			const result = await options.runCheck({
+				force: false,
+				intervalHours
+			});
+			if (disposed || !enabled) return;
+			hasAttemptedAutoCheck = true;
+			lastCheckAt = now();
+			const serverIgnored = cleanTag(result?.ignoredVersion);
+			if (serverIgnored && !ignoredVersion) ignoredVersion = serverIgnored;
+			if (shouldNotify(result)) {
+				lastNotifiedVersion = cleanTag(result?.latestVersion) || null;
+				if (result) options.onNotify(result);
+			}
+		} catch {
+			hasAttemptedAutoCheck = true;
+			lastCheckAt = now();
+		} finally {
+			inFlightAuto = false;
+			if (!disposed && enabled && timerId === null) scheduleAfter(intervalHours * hourMs);
+		}
+	};
+	if (enabled) scheduleAfter(startupDelayMs);
+	return {
+		reconfigure(next) {
+			if (disposed) return;
+			const nextEnabled = next.enabled !== void 0 ? next.enabled !== false : enabled;
+			const nextInterval = next.intervalHours !== void 0 ? normalizeUpdateIntervalHours(next.intervalHours) : intervalHours;
+			const changedEnabled = nextEnabled !== enabled;
+			const changedInterval = nextInterval !== intervalHours;
+			enabled = nextEnabled;
+			intervalHours = nextInterval;
+			if (!enabled) {
+				clearPendingTimer();
+				return;
+			}
+			if (changedEnabled) {
+				if (!hasAttemptedAutoCheck) {
+					scheduleAfter(startupDelayMs);
+					return;
+				}
+				const elapsed = lastCheckAt > 0 ? Math.max(0, now() - lastCheckAt) : 0;
+				const remaining = lastCheckAt > 0 ? Math.max(0, intervalHours * hourMs - elapsed) : intervalHours * hourMs;
+				scheduleAfter(remaining);
+				return;
+			}
+			if (changedInterval && !inFlightAuto) {
+				if (!hasAttemptedAutoCheck && timerId !== null) return;
+				const elapsed = lastCheckAt > 0 ? Math.max(0, now() - lastCheckAt) : 0;
+				const remaining = lastCheckAt > 0 ? Math.max(0, intervalHours * hourMs - elapsed) : intervalHours * hourMs;
+				scheduleAfter(remaining);
+			}
+		},
+		async checkNow() {
+			if (disposed) return null;
+			const result = await options.runCheck({
+				force: true,
+				intervalHours
+			});
+			hasAttemptedAutoCheck = true;
+			lastCheckAt = now();
+			if (!disposed && enabled) scheduleAfter(intervalHours * hourMs);
+			return result;
+		},
+		async ignore(version) {
+			const cleaned = cleanTag(version);
+			if (!cleaned) return;
+			ignoredVersion = cleaned;
+			await options.onIgnore?.(cleaned);
+		},
+		dispose() {
+			if (disposed) return;
+			disposed = true;
+			clearPendingTimer();
+		},
+		snapshot() {
+			return {
+				enabled,
+				intervalHours,
+				hasTimer: timerId !== null,
+				lastNotifiedVersion,
+				ignoredVersion
+			};
+		}
+	};
+}
+
+//#endregion
 exports.ACCEL_GAIN_MAX = ACCEL_GAIN_MAX
 exports.ACCEL_REF = ACCEL_REF
+exports.ALLOWED_UPDATE_INTERVAL_HOURS = ALLOWED_UPDATE_INTERVAL_HOURS
 exports.ANIMATION_EXT = ANIMATION_EXT
 exports.BUBBLE_FONT_BASE_PX = BUBBLE_FONT_BASE_PX
 exports.BUBBLE_HOLD_IDLE = BUBBLE_HOLD_IDLE
@@ -5091,6 +5244,8 @@ exports.DEFAULT_FONT = DEFAULT_FONT
 exports.DEFAULT_PHYSICS = DEFAULT_PHYSICS
 exports.DEFAULT_ROLLING_LABEL = DEFAULT_ROLLING_LABEL
 exports.DEFAULT_THROW_POWER = DEFAULT_THROW_POWER
+exports.DEFAULT_UPDATE_CHECK_INTERVAL_HOURS = DEFAULT_UPDATE_CHECK_INTERVAL_HOURS
+exports.DEFAULT_UPDATE_STARTUP_DELAY_MS = DEFAULT_UPDATE_STARTUP_DELAY_MS
 exports.DISPLAY_HOTKEY_HINTS = DISPLAY_HOTKEY_HINTS
 exports.DISPLAY_ORDER = DISPLAY_ORDER
 exports.DRAG_THRESHOLD = DRAG_THRESHOLD
@@ -5180,6 +5335,7 @@ exports.createHearHold = createHearHold
 exports.createMemeImage = createMemeImage
 exports.createMemeImageFromUrl = createMemeImageFromUrl
 exports.createTodoPanel = createTodoPanel
+exports.createUpdateScheduler = createUpdateScheduler
 exports.customClickable = customClickable
 exports.customViews = customViews
 exports.decideBalanceNotice = decideBalanceNotice
@@ -5228,6 +5384,7 @@ exports.mountPrefixOf = mountPrefixOf
 exports.mountScorePopup = mountScorePopup
 exports.nearestIndex = nearestIndex
 exports.nextWorkStatusAnim = nextWorkStatusAnim
+exports.normalizeUpdateIntervalHours = normalizeUpdateIntervalHours
 exports.overlapPush = overlapPush
 exports.parseDateTimeLocal = parseDateTimeLocal
 exports.parseTodoItem = parseTodoItem

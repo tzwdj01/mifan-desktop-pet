@@ -8,7 +8,7 @@
 import { defaultLog } from '../log-file.ts';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { CORNER_SET, isValidPetId, PET_DISPLAY_SET } from './constants.ts';
+import { CORNER_SET, isValidPetId, PET_DISPLAY_SET, UPDATE_CHECK_INTERVAL_SET } from './constants.ts';
 import { isValidSizePercent } from '../../shared/pet-size.ts';
 import type { ConfigPaths } from './constants.ts';
 import { fontValid, modelSelectionValid, physicsValid, topFieldValid } from './validate.ts';
@@ -137,6 +137,15 @@ export function saveUserConfig(
   // 系统托盘开关（全局，仅桌面模式）：与上面几个全局布尔同语义——传了必须是布尔，没传走透传保留。
   const te = o.trayEnabled;
   if (te !== undefined && typeof te !== 'boolean') return null;
+  const uce = o.updateCheckEnabled;
+  if (uce !== undefined && typeof uce !== 'boolean') return null;
+  const ucih = o.updateCheckIntervalHours;
+  if (
+    ucih !== undefined &&
+    (typeof ucih !== 'number' || !Number.isInteger(ucih) || !UPDATE_CHECK_INTERVAL_SET.has(ucih))
+  ) {
+    return null;
+  }
   // physics（拖拽抛掷手感，设置页「物理」区可图形化编辑）：整段校验——physicsValid 与读取侧
   // 是同一份规则（gravity/groundFriction ≥ 0、restitution ∈ [0,1]、throwPower > 0、两个布尔）。
   // 传了就按白名单写入；没传则走下面的透传保留（用户手改的值原样不动）。
@@ -208,6 +217,8 @@ export function saveUserConfig(
   if (mem !== undefined) outConfig.memory = cleanMemory(mem as Record<string, unknown>);
   if (ec !== undefined) outConfig.environmentCity = String(ec).trim();
   if (te !== undefined) outConfig.trayEnabled = te;
+  if (uce !== undefined) outConfig.updateCheckEnabled = uce;
+  if (ucih !== undefined) outConfig.updateCheckIntervalHours = ucih;
   if (ph !== undefined) outConfig.physics = ph;
   if (aw !== undefined) outConfig.animationWeights = cleanWeights(aw as Record<string, unknown>);
   if (fo !== undefined) outConfig.font = fo;
@@ -238,6 +249,8 @@ export function saveUserConfig(
   if (mem !== undefined) bodyOwned.add('memory');
   if (ec !== undefined) bodyOwned.add('environmentCity');
   if (te !== undefined) bodyOwned.add('trayEnabled');
+  if (uce !== undefined) bodyOwned.add('updateCheckEnabled');
+  if (ucih !== undefined) bodyOwned.add('updateCheckIntervalHours');
   if (ph !== undefined) bodyOwned.add('physics');
   if (aw !== undefined) bodyOwned.add('animationWeights');
   if (fo !== undefined) bodyOwned.add('font');

@@ -35,6 +35,7 @@ test('only the local main renderer receives the capability, scoped to the API or
   const ownFrame = { url: renderer + '?petIndex=0', parent: null };
   assert.equal(send(endpoint, ownFrame)['X-DSH-Pet-Token'], 'private-token');
   assert.equal(send('http://127.0.0.1:3080/standalone-ai/check-update', ownFrame)['X-DSH-Pet-Token'], 'private-token');
+  assert.equal(send('http://127.0.0.1:3080/standalone-ai/update-ignore', ownFrame)['X-DSH-Pet-Token'], 'private-token');
   for (const frame of [
     undefined,
     null,

@@ -233,9 +233,23 @@ const tray = createTray({
   callbackUrl: bridge.callbackUrl,
   isBridge: BRIDGE,
   appMode: APP_MODE,
+  openTarget: OPEN_TARGET,
   petRoute: PET_ROUTE,
   platform: TRAY_PLATFORM,
   helperDir: __dirname,
+  onCheckUpdate: () => {
+    const firstWin = [...petWindows.state.windows.values()].find((w) => w && !w.isDestroyed());
+    if (firstWin) {
+      firstWin.webContents.send('pet:tray-check-update');
+      return;
+    }
+    const targetUrl = process.env.DSH_PET_SITE_URL || ORIGIN + '/standalone-ai/';
+    if (/^https?:[/][/]/.test(targetUrl)) {
+      shell.openExternal(targetUrl).catch((error) => {
+        console.error('[dsh-pet-desktop-helper] tray open settings failed:', error);
+      });
+    }
+  },
 });
 
 /**

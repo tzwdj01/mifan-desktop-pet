@@ -18,7 +18,9 @@ import type { StandaloneServer, StandaloneServerOptions } from './options.ts';
 import {
   balanceHandler,
   checkUpdateHandler,
+  ignoreUpdateHandler,
   modelsHandler,
+  resolveUpdateChecker,
   settingsHandler,
   testAsrHandler,
   testHandler,
@@ -35,7 +37,12 @@ function dispatch(
   const asrTester = testAsrHandler(options.ai);
   const models = modelsHandler(options.ai);
   const balance = balanceHandler(options.ai);
-  const checkUpdate = checkUpdateHandler({ currentVersion: options.currentVersion });
+  const checker = resolveUpdateChecker({
+    currentVersion: options.currentVersion,
+    stateFile: options.updateStateFile,
+  });
+  const checkUpdate = checkUpdateHandler({ checker, currentVersion: options.currentVersion });
+  const ignoreUpdate = ignoreUpdateHandler({ checker, currentVersion: options.currentVersion });
   return (req, res, pathname) => {
     const method = req.method ?? 'GET';
     if (method === 'OPTIONS') {
@@ -134,6 +141,10 @@ function dispatch(
     }
     if (pathname === '/standalone-ai/check-update') {
       void checkUpdate(req, res).catch((error: unknown) => fail(res, error, options.logger));
+      return;
+    }
+    if (pathname === '/standalone-ai/update-ignore') {
+      void ignoreUpdate(req, res).catch((error: unknown) => fail(res, error, options.logger));
       return;
     }
     const route = options.routes.find((candidate) => matches(candidate, pathname));

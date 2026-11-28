@@ -246,3 +246,89 @@ test('/standalone-ai/check-update：允许带令牌的 file 渲染端读取版�
     await server.close();
   }
 });
+
+test('/standalone-ai/check-update?cachedOnly=1 与 /standalone-ai/update-ignore 联动', async () => {
+  const security = createRequestSecurity();
+  let ignored: string | undefined;
+  let remoteChecks = 0;
+  const server = await startRouter([], {
+    security,
+    log: () => {},
+    status: () => ({ ok: true }),
+    landingPage: () => '<html>ok</html>',
+    updateChecker: {
+      async check() {
+        remoteChecks += 1;
+        return {
+          ok: true,
+          currentVersion: '1.1.0',
+          latestVersion: '1.2.0',
+          hasUpdate: true,
+          releaseUrl: 'https://github.com/tzwdj01/mifan-desktop-pet/releases/tag/v1.2.0',
+          ...(ignored ? { ignoredVersion: ignored, ignored: ignored === '1.2.0' } : {}),
+        };
+      },
+      status() {
+        return {
+          ok: true,
+          currentVersion: '1.1.0',
+          latestVersion: '1.2.0',
+          hasUpdate: true,
+          releaseUrl: 'https://github.com/tzwdj01/mifan-desktop-pet/releases/tag/v1.2.0',
+          lastCheckedAt: '2026-11-28T10:00:00.000Z',
+          ...(ignored ? { ignoredVersion: ignored, ignored: ignored === '1.2.0' } : {}),
+        };
+      },
+      ignoreVersion(ver: string) {
+        ignored = ver.replace(/^v/i, '');
+        return {
+          ok: true,
+          currentVersion: '1.1.0',
+          latestVersion: '1.2.0',
+          hasUpdate: true,
+          releaseUrl: 'https://github.com/tzwdj01/mifan-desktop-pet/releases/tag/v1.2.0',
+          ignoredVersion: ignored,
+          ignored: true,
+        };
+      },
+    },
+  });
+  try {
+    const base = `http://127.0.0.1:${server.port}`;
+    const headers = {
+      'X-DSH-Pet-Token': security.token,
+      Origin: 'null',
+      'Sec-Fetch-Site': 'cross-site',
+    };
+    const cachedRes = await fetch(`${base}/standalone-ai/check-update?cachedOnly=1`, { headers });
+    assert.equal(cachedRes.status, 200);
+    assert.equal(remoteChecks, 0);
+    const cachedData = (await cachedRes.json()) as { lastCheckedAt?: string; ignored?: boolean };
+    assert.equal(cachedData.lastCheckedAt, '2026-11-28T10:00:00.000Z');
+    assert.equal(cachedData.ignored, undefined);
+
+    const badIgnore = await fetch(`${base}/standalone-ai/update-ignore`, {
+      method: 'POST',
+      headers: { ...headers, 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    assert.equal(badIgnore.status, 400);
+
+    const ignoreRes = await fetch(`${base}/standalone-ai/update-ignore`, {
+      method: 'POST',
+      headers: { ...headers, 'content-type': 'application/json' },
+      body: JSON.stringify({ version: 'v1.2.0' }),
+    });
+    assert.equal(ignoreRes.status, 200);
+    assert.equal(ignoreRes.headers.get('access-control-allow-origin'), '*');
+    const ignoreData = (await ignoreRes.json()) as { ignoredVersion?: string; ignored?: boolean };
+    assert.equal(ignoreData.ignoredVersion, '1.2.0');
+    assert.equal(ignoreData.ignored, true);
+
+    const checkAfter = await fetch(`${base}/standalone-ai/check-update`, { headers });
+    const afterData = (await checkAfter.json()) as { ignored?: boolean };
+    assert.equal(afterData.ignored, true);
+  } finally {
+    await server.close();
+  }
+});

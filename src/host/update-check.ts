@@ -1,11 +1,14 @@
 /**
- * 应用内检查更新：查询 GitHub Releases 最新版本并与当前版本做语义化比对（带 6 小时内存缓存）。
+ * 应用内检查更新：查询 GitHub Releases 最新版本并与当前版本做语义化比对（带缓存与忽略版本持久化）。
  *
  * 只放后端 Node 层：避免在设置页 HTML（chrome.ts）写死外部 GitHub 域名触发安全单测拦截。
  * 必须始终成立：任何外网错误或超时的异常都收敛成 `{ ok: false, hasUpdate: false }`，绝不抛给路由；
  * 且返回的 `releaseUrl` 严格限制在官方仓库 Releases 页前缀内。
  * @module dsh-pet/src/host/update-check
  */
+
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 
 /** GitHub 仓库属主。 */
 export const GITHUB_OWNER = 'tzwdj01';
@@ -42,6 +45,12 @@ export interface UpdateCheckResult {
   message?: string;
   /** 是否命中内存缓存。 */
   cached?: boolean;
+  /** 上次检查时间（ISO 字符串）。 */
+  lastCheckedAt?: string;
+  /** 用户已选择忽略的版本号。 */
+  ignoredVersion?: string;
+  /** 本次检测到的版本是否已被用户忽略。 */
+  ignored?: boolean;
 }
 
 /** 更新检查器依赖项。 */
@@ -54,12 +63,18 @@ export interface UpdateCheckerOptions {
   now?: () => number;
   /** 缓存有效期（ms）。 */
   ttlMs?: number;
+  /** 可选本地状态文件路径（记录上次检查时间、结果与已忽略版本号）。 */
+  stateFile?: string;
 }
 
 /** 更新检查器句柄。 */
 export interface UpdateChecker {
-  /** 检查最新版本；force=true 时跳过缓存强制请求。 */
-  check: (force?: boolean) => Promise<UpdateCheckResult>;
+  /** 检查最新版本；force=true 时跳过缓存强制请求；ttlOverrideMs 可按配置间隔缩短缓存时间。 */
+  check: (force?: boolean, ttlOverrideMs?: number) => Promise<UpdateCheckResult>;
+  /** 返回最近一次持久化状态（不发起网络请求）。 */
+  status?: () => UpdateCheckResult;
+  /** 标记某版本号为已忽略，后续同版本（及更旧版本）不再触发提醒。 */
+  ignoreVersion?: (version: string) => UpdateCheckResult;
 }
 
 interface ParsedSemver {
@@ -140,8 +155,62 @@ function clipNotes(raw: unknown): string | undefined {
   return points.length > 400 ? `${points.slice(0, 399).join('')}…` : text;
 }
 
+interface PersistedUpdateState {
+  lastCheckedAt?: string;
+  ignoredVersion?: string;
+  lastResult?: UpdateCheckResult;
+}
+
+/** 从磁盘读取持久化更新状态；文件缺失或损坏时静默回退空状态。 */
+function readPersistedState(stateFile?: string): PersistedUpdateState {
+  if (!stateFile) return {};
+  try {
+    const raw = JSON.parse(readFileSync(stateFile, 'utf8')) as unknown;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+    const record = raw as Record<string, unknown>;
+    const state: PersistedUpdateState = {};
+    if (typeof record.lastCheckedAt === 'string' && !Number.isNaN(Date.parse(record.lastCheckedAt))) {
+      state.lastCheckedAt = record.lastCheckedAt;
+    }
+    if (typeof record.ignoredVersion === 'string') {
+      const cleaned = record.ignoredVersion.trim().replace(/^v/i, '');
+      if (cleaned && parseSemver(cleaned)) state.ignoredVersion = cleaned;
+    }
+    const last = record.lastResult;
+    if (last && typeof last === 'object' && !Array.isArray(last)) {
+      const r = last as Record<string, unknown>;
+      if (typeof r.ok === 'boolean') {
+        state.lastResult = {
+          ok: r.ok,
+          currentVersion: typeof r.currentVersion === 'string' ? r.currentVersion : '0.0.0',
+          ...(typeof r.latestVersion === 'string' ? { latestVersion: r.latestVersion } : {}),
+          hasUpdate: r.hasUpdate === true,
+          releaseUrl: sanitizeReleaseUrl(r.releaseUrl),
+          ...(typeof r.publishedAt === 'string' ? { publishedAt: r.publishedAt } : {}),
+          ...(typeof r.notes === 'string' ? { notes: r.notes } : {}),
+          ...(typeof r.message === 'string' ? { message: r.message } : {}),
+        };
+      }
+    }
+    return state;
+  } catch {
+    return {};
+  }
+}
+
+/** 写入更新状态文件；目录不存在时自动建好，写盘异常不阻断主流程。 */
+function writePersistedState(stateFile: string | undefined, state: PersistedUpdateState): void {
+  if (!stateFile) return;
+  try {
+    mkdirSync(dirname(stateFile), { recursive: true });
+    writeFileSync(stateFile, JSON.stringify(state, null, 2), 'utf8');
+  } catch {
+    /* 持久化状态失败不影响更新检查主流程 */
+  }
+}
+
 /**
- * 创建带内存缓存的 GitHub Releases 更新检查器。
+ * 创建带缓存与本地状态持久化的 GitHub Releases 更新检查器。
  *
  * @param options - 本地版本号与可注入依赖。
  * @returns 更新检查器实例。
@@ -151,9 +220,46 @@ export function createUpdateChecker(options: UpdateCheckerOptions): UpdateChecke
   const fetchImpl = options.fetchImpl ?? fetch;
   const now = options.now ?? (() => Date.now());
   const ttlMs = options.ttlMs ?? DEFAULT_UPDATE_CACHE_MS;
+  const stateFile = options.stateFile;
 
+  const state: PersistedUpdateState = readPersistedState(stateFile);
   let cachedEntry: { at: number; result: UpdateCheckResult } | null = null;
+  if (state.lastResult?.ok && state.lastCheckedAt && state.lastResult.currentVersion === currentVersion) {
+    const parsedAt = Date.parse(state.lastCheckedAt);
+    const currentNow = now();
+    if (!Number.isNaN(parsedAt) && currentNow >= parsedAt && currentNow - parsedAt < ttlMs) {
+      cachedEntry = { at: parsedAt, result: state.lastResult };
+    }
+  }
   let inFlight: Promise<UpdateCheckResult> | null = null;
+
+  const decorateResult = (base: UpdateCheckResult, cached = false): UpdateCheckResult => {
+    const recomputedHasUpdate =
+      base.ok && base.latestVersion ? compareSemver(base.latestVersion, currentVersion) > 0 : false;
+    const ignored = Boolean(
+      recomputedHasUpdate &&
+      state.ignoredVersion &&
+      base.latestVersion &&
+      compareSemver(base.latestVersion, state.ignoredVersion) <= 0,
+    );
+    return {
+      ...base,
+      currentVersion,
+      hasUpdate: recomputedHasUpdate,
+      ...(cached ? { cached: true } : {}),
+      ...(state.lastCheckedAt ? { lastCheckedAt: state.lastCheckedAt } : {}),
+      ...(state.ignoredVersion ? { ignoredVersion: state.ignoredVersion } : {}),
+      ...(ignored ? { ignored: true } : {}),
+    };
+  };
+
+  const recordOutcome = (base: UpdateCheckResult): UpdateCheckResult => {
+    state.lastCheckedAt = new Date(now()).toISOString();
+    state.lastResult = base;
+    if (base.ok) cachedEntry = { at: now(), result: base };
+    writePersistedState(stateFile, state);
+    return decorateResult(base, false);
+  };
 
   const queryRemote = async (): Promise<UpdateCheckResult> => {
     try {
@@ -170,13 +276,13 @@ export function createUpdateChecker(options: UpdateCheckerOptions): UpdateChecke
           response.status === 403 || response.status === 429
             ? 'GitHub 接口触发限流，请稍后再试或直接打开发布页'
             : `检查更新失败（HTTP ${response.status}）`;
-        return {
+        return recordOutcome({
           ok: false,
           currentVersion,
           hasUpdate: false,
           releaseUrl: RELEASES_PAGE_URL,
           message,
-        };
+        });
       }
       const data = (await response.json()) as {
         tag_name?: unknown;
@@ -187,13 +293,13 @@ export function createUpdateChecker(options: UpdateCheckerOptions): UpdateChecke
       const rawTag = typeof data?.tag_name === 'string' ? data.tag_name.trim() : '';
       const latestVersion = rawTag.replace(/^v/i, '');
       if (!latestVersion) {
-        return {
+        return recordOutcome({
           ok: false,
           currentVersion,
           hasUpdate: false,
           releaseUrl: RELEASES_PAGE_URL,
           message: '未从 GitHub 读取到有效版本号',
-        };
+        });
       }
       const hasUpdate = compareSemver(latestVersion, currentVersion) > 0;
       const result: UpdateCheckResult = {
@@ -205,25 +311,28 @@ export function createUpdateChecker(options: UpdateCheckerOptions): UpdateChecke
         ...(typeof data?.published_at === 'string' ? { publishedAt: data.published_at } : {}),
         ...(clipNotes(data?.body) ? { notes: clipNotes(data?.body) } : {}),
       };
-      cachedEntry = { at: now(), result };
-      return result;
+      return recordOutcome(result);
     } catch (error) {
       const msg =
         error instanceof Error && error.name === 'TimeoutError' ? '连接 GitHub 超时' : '网络不可达，请稍后重试';
-      return {
+      return recordOutcome({
         ok: false,
         currentVersion,
         hasUpdate: false,
         releaseUrl: RELEASES_PAGE_URL,
         message: msg,
-      };
+      });
     }
   };
 
   return {
-    async check(force = false): Promise<UpdateCheckResult> {
-      if (!force && cachedEntry && now() - cachedEntry.at < ttlMs) {
-        return { ...cachedEntry.result, cached: true };
+    async check(force = false, ttlOverrideMs?: number): Promise<UpdateCheckResult> {
+      const effectiveTtl =
+        typeof ttlOverrideMs === 'number' && Number.isFinite(ttlOverrideMs) && ttlOverrideMs >= 0
+          ? Math.min(ttlMs, ttlOverrideMs)
+          : ttlMs;
+      if (!force && cachedEntry && now() - cachedEntry.at < effectiveTtl) {
+        return decorateResult(cachedEntry.result, true);
       }
       if (!inFlight) {
         inFlight = queryRemote().finally(() => {
@@ -231,6 +340,32 @@ export function createUpdateChecker(options: UpdateCheckerOptions): UpdateChecke
         });
       }
       return inFlight;
+    },
+    status(): UpdateCheckResult {
+      if (state.lastResult) return decorateResult(state.lastResult, Boolean(cachedEntry));
+      return decorateResult({
+        ok: true,
+        currentVersion,
+        hasUpdate: false,
+        releaseUrl: RELEASES_PAGE_URL,
+        message: '尚未检查',
+      });
+    },
+    ignoreVersion(version: string): UpdateCheckResult {
+      const cleaned = version.trim().replace(/^v/i, '');
+      if (cleaned && parseSemver(cleaned)) {
+        state.ignoredVersion = cleaned;
+        writePersistedState(stateFile, state);
+      }
+      return state.lastResult
+        ? decorateResult(state.lastResult, Boolean(cachedEntry))
+        : decorateResult({
+            ok: true,
+            currentVersion,
+            hasUpdate: false,
+            releaseUrl: RELEASES_PAGE_URL,
+            message: '尚未检查',
+          });
     },
   };
 }
