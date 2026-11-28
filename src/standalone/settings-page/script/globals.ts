@@ -283,15 +283,101 @@ function pathRows() {
   return rows.length ? rows : [make('p', { class: 'empty', text: '读不到落盘位置信息。' })];
 }
 
+function formatWorkSource(source) {
+  if (source === 'watcher') return 'Codex 日志监听 (watcher)';
+  if (source === 'hook') return '外部 Hook 脚本 (hook)';
+  return '暂无';
+}
+
 function codexBridgeCard() {
+  const watchState = make('p', { class: 'fieldHint', id: 'g-codex-watch-state', text: 'Codex 自动监听：读取中…' });
+  const rootsList = make('div', { id: 'g-codex-roots' });
+  const lastEvent = make('p', { class: 'fieldHint', id: 'g-codex-last-event', text: '最近联动事件：读取中…' });
+  const status = make('span', { class: 'status', id: 'g-codex-status', role: 'status', 'aria-live': 'polite' });
+
+  const renderMeta = (data) => {
+    if (!data || typeof data !== 'object') {
+      watchState.textContent = 'Codex 自动监听：暂无法读取遥测状态';
+      lastEvent.textContent = '最近联动事件：暂无（来源：暂无）';
+      return;
+    }
+    const tracked = Number.isFinite(data.trackedFiles) ? data.trackedFiles : 0;
+    watchState.textContent =
+      (data.codexWatchEnabled ? 'Codex 自动监听：运行中' : 'Codex 自动监听：未启用（仅接收外部 Hook）') +
+      '（已追踪 ' +
+      tracked +
+      ' 个近期会话日志）';
+    rootsList.textContent = '';
+    const roots = Array.isArray(data.watchedRoots) ? data.watchedRoots : [];
+    if (roots.length === 0) {
+      rootsList.appendChild(make('p', { class: 'empty', text: '未配置 Codex sessions 监听目录。' }));
+    } else {
+      for (const root of roots) {
+        if (!root || !root.path) continue;
+        rootsList.appendChild(
+          make('div', { class: 'pathRow' }, [
+            make('span', { class: 'pathKey', text: root.exists ? '已就绪' : '待生成' }),
+            make('span', { class: 'pathValue', text: String(root.path), title: String(root.path) }),
+          ]),
+        );
+      }
+    }
+    const activeNote = data.currentState
+      ? ' · 当前状态：' + data.currentState + (data.currentTask ? '（' + data.currentTask + '）' : '')
+      : '';
+    lastEvent.textContent =
+      '最近事件时间：' +
+      formatCheckTimestamp(data.lastEventAt) +
+      ' · 来源：' +
+      formatWorkSource(data.lastEventSource) +
+      activeNote;
+  };
+
+  const fetchMeta = async (manual) => {
+    if (manual) setStatus(status, '正在刷新联动状态…');
+    try {
+      const response = await fetch('/dsh-pet-7340/work-status/meta', {
+        method: 'GET',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'X-DSH-Pet-Token': TOKEN },
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data) {
+        if (manual) setStatus(status, '刷新失败（HTTP ' + response.status + '）', 'error');
+        return;
+      }
+      renderMeta(data);
+      if (manual) setStatus(status, '联动状态已更新', 'ok');
+    } catch (error) {
+      if (manual) setStatus(status, '刷新失败：' + (error && error.message ? error.message : String(error)), 'error');
+    }
+  };
+
+  const refreshBtn = button('刷新联动状态', async () => {
+    refreshBtn.disabled = true;
+    try {
+      await fetchMeta(true);
+    } finally {
+      refreshBtn.disabled = false;
+    }
+  });
+  refreshBtn.id = 'g-codex-refresh-btn';
+
+  void fetchMeta(false);
+
   return card('AI 编程工作状态联动（Codex / 通用 Hook）', '打开上方对应宠物的「工作状态联动」开关后，米饭会自动陪伴你写代码。', [
+    watchState,
+    rootsList,
+    lastEvent,
+    make('div', { class: 'testRow' }, [refreshBtn, status]),
     make('p', {
       class: 'fieldHint',
-      text: '1. 内置 Codex 联动（免配置）：本机使用 Codex CLI / ChatGPT App（含通过 ccswitch 切换模型与中转站）时，米饭会自动只读监听 ~/.codex/sessions/ 的思考、改代码、运行命令、等待确认与完成事件，绝不修改 config.toml 或 notify 配置。',
+      text: '1. 内置 Codex 联动（免配置）：本机使用 ChatGPT App（内置 Codex）、Codex CLI 或 T3 Code 托管 Codex（均兼容 ccswitch 切换中转站）时，米饭自动只读尾随 CODEX_HOME/sessions 与 ~/.codex/sessions/（及 DSH_PET_CODEX_SESSIONS_DIRS）的 rollout JSONL 日志，绝不改动 config.toml 或读取密钥。',
     }),
     make('p', {
       class: 'fieldHint',
-      text: '2. 通用外部 Hook 脚本：其他编程工具或自定义流水线可执行仓库内 node scripts/agent-hook.mjs <thinking|working|result|waiting|success|error|clear> [任务说明] 实时驱动米饭工作状态。',
+      text: '2. 通用外部 Hook 脚本：其他编程工具、自定义脚本或显式写入（来源标记为 hook）可执行 node scripts/agent-hook.mjs <thinking|working|result|waiting|success|error|clear> [任务说明]。',
     }),
   ]);
 }

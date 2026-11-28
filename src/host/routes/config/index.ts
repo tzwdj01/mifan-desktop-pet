@@ -49,7 +49,7 @@ function getConfig(deps: PetRouteDeps): RouteResult {
 
 /** 路径与存储清单：只读环境与路径，不做业务判断，因此没有失败实体。 */
 function getMeta(deps: PetRouteDeps): RouteResult {
-  const { log, memesUserRoot, thumbUserRoot, userConfigPath, userRoot } = deps;
+  const { log, memesUserRoot, thumbUserRoot, userConfigPath, userRoot, workStatusMeta } = deps;
   return okResult({
     user: userConfigPath,
     default: join(PACKAGE_ROOT, 'assets', 'config.jsonc'),
@@ -70,5 +70,6 @@ function getMeta(deps: PetRouteDeps): RouteResult {
     }),
     // profile 名（拼卸载命令 dsh plugin --profile <名> remove dsh-pet；反推不出时为空串）
     profile: profileNameFrom(PACKAGE_ROOT) ?? '',
+    ...(workStatusMeta ? { workStatusMeta: workStatusMeta() } : {}),
   });
 }

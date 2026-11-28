@@ -250,3 +250,44 @@ export class WorkStatusStore {
     this.snap.ts = Date.now();
   }
 }
+
+/** 工作状态最近事件来源：内置日志监听 或 外部 Hook 推送。 */
+export type WorkStatusEventSource = 'watcher' | 'hook';
+
+/** 被监听的 Codex 会话目录状态。 */
+export interface CodexWatchRootStatus {
+  path: string;
+  exists: boolean;
+}
+
+/** 工作状态联动遥测快照（GET /work-status/meta 与 /config/meta）。 */
+export interface WorkStatusMetaSnapshot {
+  codexWatchEnabled: boolean;
+  watchedRoots: CodexWatchRootStatus[];
+  trackedFiles: number;
+  lastEventAt: string | null;
+  lastEventSource: WorkStatusEventSource | null;
+  currentState: HostWorkStatusState | null;
+  currentTask: string | null;
+}
+
+/** 记录并读取最近一次工作状态事件来源与时间。 */
+export interface WorkStatusEventTracker {
+  record: (event: { source: WorkStatusEventSource; at?: string }) => void;
+  read: () => { lastEventAt: string | null; lastEventSource: WorkStatusEventSource | null };
+}
+
+/** 创建轻量级工作状态事件遥测追踪器。 */
+export function createWorkStatusEventTracker(): WorkStatusEventTracker {
+  let lastEventAt: string | null = null;
+  let lastEventSource: WorkStatusEventSource | null = null;
+  return {
+    record(event) {
+      lastEventAt = event.at ?? new Date().toISOString();
+      lastEventSource = event.source;
+    },
+    read() {
+      return { lastEventAt, lastEventSource };
+    },
+  };
+}

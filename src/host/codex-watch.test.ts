@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { appendFileSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import { test } from 'node:test';
-import { mapCodexLine, startCodexWatch } from './codex-watch.ts';
+import { mapCodexLine, resolveSessionsRoots, startCodexWatch } from './codex-watch.ts';
 import type { HostNotifyFrame } from './notify-events.ts';
 import { WorkStatusStore } from './work-status.ts';
 
@@ -131,5 +131,94 @@ test('startCodexWatch 跳过启动前历史日志、实时流式推进并在终�
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('resolveSessionsRoots 支持多根目录合并去重并隔离显式参数', () => {
+  const customA = '/tmp/codex-a';
+  const customB = '/tmp/codex-b';
+  assert.deepEqual(resolveSessionsRoots({ codexHomes: [customA, customA, customB] }), [
+    resolve(customA, 'sessions'),
+    resolve(customB, 'sessions'),
+  ]);
+
+  const envRoots = resolveSessionsRoots({
+    home: '/Users/demo',
+    env: {
+      CODEX_HOME: '/Users/demo/.codex-custom',
+      DSH_PET_CODEX_SESSIONS_DIRS: ['/Users/demo/.codex/sessions', '/tmp/extra-sessions'].join(delimiter),
+    },
+  });
+  assert.deepEqual(envRoots, [
+    resolve('/Users/demo/.codex-custom/sessions'),
+    resolve('/Users/demo/.codex/sessions'),
+    resolve('/tmp/extra-sessions'),
+  ]);
+});
+
+test('startCodexWatch 支持多根目录延迟出现、输出启动与状态迁移日志并提供遥测快照', async () => {
+  const rootA = mkdtempSync(join(tmpdir(), 'mifan-cw-a-'));
+  const rootBParent = mkdtempSync(join(tmpdir(), 'mifan-cw-b-'));
+  const sessionsA = join(rootA, 'sessions');
+  const sessionsB = join(rootBParent, 'sessions');
+  mkdirSync(sessionsA, { recursive: true });
+  try {
+    const store = new WorkStatusStore();
+    const infos: string[] = [];
+    const seenEvents: Array<{ state: string; source: string }> = [];
+    let seq = 0;
+    let fakeNow = Date.parse('2026-11-28T13:00:00.000Z');
+    const watcher = startCodexWatch({
+      sessionsRoots: [sessionsA, sessionsB],
+      workStatus: store,
+      publishWorkStatus: () => {},
+      nextSeq: () => (seq += 1),
+      now: () => (fakeNow += 1000),
+      pollMs: 5000,
+      terminalClearMs: 5000,
+      onEvent: (ev) => seenEvents.push({ state: ev.state, source: ev.source }),
+      log: {
+        info: (msg) => infos.push(msg),
+        warn: () => {},
+        debug: () => {},
+      },
+    });
+    try {
+      assert.ok(infos.some((m) => m.includes('[codex-watch] started') && m.includes('initialFiles=0')));
+      const initStatus = watcher.getStatus();
+      assert.equal(initStatus.enabled, true);
+      assert.equal(initStatus.watchedRoots.length, 2);
+      assert.equal(initStatus.watchedRoots[0].exists, true);
+      assert.equal(initStatus.watchedRoots[1].exists, false);
+      assert.equal(initStatus.lastEventAt, null);
+      assert.equal(initStatus.lastEventSource, null);
+
+      // rootB 在启动后才创建并写入 rollout 日志
+      const dayB = join(sessionsB, '2026', '11', '28');
+      mkdirSync(dayB, { recursive: true });
+      const fileB = join(dayB, 'rollout-2026-11-28T21-00-00.jsonl');
+      writeFileSync(
+        fileB,
+        `${JSON.stringify({ type: 'response_item', payload: { type: 'custom_tool_call', name: 'exec' } })}\n`,
+        'utf8',
+      );
+      watcher.pollNow();
+
+      const status = watcher.getStatus();
+      assert.equal(status.watchedRoots[1].exists, true);
+      assert.equal(status.trackedFiles, 1);
+      assert.equal(status.lastEventSource, 'watcher');
+      assert.equal(status.lastState, 'working');
+      assert.equal(status.lastTask, 'Codex 正在执行终端命令');
+      assert.ok(status.lastEventAt);
+      assert.equal(seenEvents.length, 1);
+      assert.ok(infos.some((m) => m.includes('root became available')));
+      assert.ok(infos.some((m) => m.includes('idle->working source=watcher')));
+    } finally {
+      watcher.stop();
+    }
+  } finally {
+    rmSync(rootA, { recursive: true, force: true });
+    rmSync(rootBParent, { recursive: true, force: true });
   }
 });

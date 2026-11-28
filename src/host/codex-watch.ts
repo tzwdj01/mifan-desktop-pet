@@ -10,9 +10,14 @@
  */
 import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, delimiter, join, resolve } from 'node:path';
 import type { HostNotifyFrame } from './notify-events.ts';
-import { TASK_TEXT_MAX, type HostWorkStatusState, type WorkStatusStore } from './work-status.ts';
+import {
+  TASK_TEXT_MAX,
+  type CodexWatchRootStatus,
+  type HostWorkStatusState,
+  type WorkStatusStore,
+} from './work-status.ts';
 
 /** 工具名 → 简短中文动作文案，避免直接暴露过长内部工具名。 */
 const TOOL_LABELS: Record<string, string> = {
@@ -56,6 +61,10 @@ export interface CodexWatchDeps {
   log?: { info?(msg: string): void; warn?(msg: string): void; debug?(msg: string): void };
   /** Codex 数据目录（默认 `process.env.CODEX_HOME || ~/.codex`）。 */
   codexHome?: string;
+  /** 多个 Codex 数据目录（会与 `codexHome` 一并监听其 `sessions/`）。 */
+  codexHomes?: readonly string[];
+  /** 直接指定多个 `sessions/` 根目录（用于多客户端或隔离测试）。 */
+  sessionsRoots?: readonly string[];
   /** 轮询间隔（ms，默认 1000）。 */
   pollMs?: number;
   /** 终态（success/error）自动清除延时（ms，默认 15000）。 */
@@ -64,8 +73,27 @@ export interface CodexWatchDeps {
   staleBusyMs?: number;
   /** 动态开关：返回 false 时仍推进游标但不写状态（用于测试或开关控制）。 */
   enabled?: () => boolean;
+  /** 命中有效事件时的遥测回调。 */
+  onEvent?: (event: {
+    state: HostWorkStatusState;
+    task: string | null;
+    at: string;
+    source: 'watcher';
+    file: string;
+  }) => void;
   /** 时间源注入（仅供单测）。 */
   now?: () => number;
+}
+
+/** Codex 监控遥测状态快照。 */
+export interface CodexWatchStatus {
+  enabled: boolean;
+  watchedRoots: CodexWatchRootStatus[];
+  trackedFiles: number;
+  lastEventAt: string | null;
+  lastEventSource: 'watcher' | null;
+  lastState: HostWorkStatusState | null;
+  lastTask: string | null;
 }
 
 /** Codex 监控器句柄。 */
@@ -74,6 +102,49 @@ export interface CodexWatchHandle {
   stop: () => void;
   /** 立即执行一次增量扫描（供测试确定性驱动）。 */
   pollNow: () => void;
+  /** 读取当前监听根目录状态与最近事件遥测。 */
+  getStatus: () => CodexWatchStatus;
+}
+
+/**
+ * 解析要去重监听的 Codex `sessions` 根目录列表。
+ * 显式传入 `sessionsRoots` / `codexHomes` / `codexHome` 时仅使用调用方指定的目录（保障单测隔离）；
+ * 否则默认合并 `CODEX_HOME/sessions`、`~/.codex/sessions` 与环境变量 `DSH_PET_CODEX_SESSIONS_DIRS`。
+ */
+export function resolveSessionsRoots(opts?: {
+  codexHome?: string;
+  codexHomes?: readonly string[];
+  sessionsRoots?: readonly string[];
+  env?: NodeJS.ProcessEnv;
+  home?: string;
+}): string[] {
+  const candidates: string[] = [];
+  const push = (dir: string | undefined): void => {
+    const trimmed = dir?.trim();
+    if (!trimmed) return;
+    candidates.push(resolve(trimmed));
+  };
+
+  const hasExplicit = Boolean(
+    opts?.codexHome?.trim() || (opts?.codexHomes?.length ?? 0) > 0 || (opts?.sessionsRoots?.length ?? 0) > 0,
+  );
+  if (hasExplicit) {
+    for (const root of opts?.sessionsRoots ?? []) push(root);
+    for (const homeDir of opts?.codexHomes ?? []) {
+      const trimmed = homeDir.trim();
+      if (trimmed) push(join(trimmed, 'sessions'));
+    }
+    if (opts?.codexHome?.trim()) push(join(opts.codexHome.trim(), 'sessions'));
+  } else {
+    const env = opts?.env ?? process.env;
+    const userHome = opts?.home ?? homedir();
+    if (env.CODEX_HOME?.trim()) push(join(env.CODEX_HOME.trim(), 'sessions'));
+    push(join(userHome, '.codex', 'sessions'));
+    const extraDirs = env.DSH_PET_CODEX_SESSIONS_DIRS ?? '';
+    for (const entry of extraDirs.split(delimiter)) push(entry);
+  }
+
+  return [...new Set(candidates)];
 }
 
 /** 将文案压平空白并按 Unicode 码点截断到 TASK_TEXT_MAX 以内。 */
@@ -235,8 +306,11 @@ function recentRolloutFiles(sessionsRoot: string): string[] {
  * @returns 带 stop 与 pollNow 的控制句柄。
  */
 export function startCodexWatch(deps: CodexWatchDeps): CodexWatchHandle {
-  const codexHome = deps.codexHome || process.env.CODEX_HOME || join(homedir(), '.codex');
-  const sessionsRoot = join(codexHome, 'sessions');
+  const sessionsRoots = resolveSessionsRoots({
+    codexHome: deps.codexHome,
+    codexHomes: deps.codexHomes,
+    sessionsRoots: deps.sessionsRoots,
+  });
   const pollMs = Math.max(100, deps.pollMs ?? 1000);
   const terminalClearMs = Math.max(50, deps.terminalClearMs ?? 15000);
   const staleBusyMs = Math.max(1000, deps.staleBusyMs ?? 180000);
@@ -246,7 +320,28 @@ export function startCodexWatch(deps: CodexWatchDeps): CodexWatchHandle {
   const partials = new Map<string, string>();
   const terminalTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const lastActiveAt = new Map<string, number>();
+  const rootExists = new Map<string, boolean>();
+  let lastEventAt: string | null = null;
+  let lastEventSource: 'watcher' | null = null;
+  let lastState: HostWorkStatusState | null = null;
+  let lastTask: string | null = null;
   let stopped = false;
+
+  const isWatchEnabled = (): boolean => (deps.enabled ? deps.enabled() : true);
+
+  const collectRecentFiles = (): string[] => {
+    const seen = new Set<string>();
+    const files: string[] = [];
+    for (const root of sessionsRoots) {
+      for (const file of recentRolloutFiles(root)) {
+        const canonical = resolve(file);
+        if (seen.has(canonical)) continue;
+        seen.add(canonical);
+        files.push(canonical);
+      }
+    }
+    return files;
+  };
 
   const cancelTerminalClear = (sessionId: string): void => {
     const timer = terminalTimers.get(sessionId);
@@ -265,6 +360,9 @@ export function startCodexWatch(deps: CodexWatchDeps): CodexWatchHandle {
         deps.workStatus.clear(sessionId);
         lastActiveAt.delete(sessionId);
         deps.publishWorkStatus();
+        deps.log?.info?.(
+          `[codex-watch] transition session=${sessionId.replace(/^codex:/, '')} ${cur}->idle source=watcher reason=terminal-clear`,
+        );
       }
     }, terminalClearMs);
     timer.unref?.();
@@ -272,7 +370,10 @@ export function startCodexWatch(deps: CodexWatchDeps): CodexWatchHandle {
   };
 
   // 首扫定位文件尾：历史上遗留的会话绝不在应用启动时重新弹出。
-  for (const file of recentRolloutFiles(sessionsRoot)) {
+  for (const root of sessionsRoots) {
+    rootExists.set(root, existsSync(root));
+  }
+  for (const file of collectRecentFiles()) {
     try {
       const size = statSync(file).size;
       offsets.set(file, size);
@@ -281,18 +382,34 @@ export function startCodexWatch(deps: CodexWatchDeps): CodexWatchHandle {
       /* 忽略瞬态不可读文件 */
     }
   }
+  const rootsLogSummary = sessionsRoots.map((root) => `${root}(exists=${rootExists.get(root) === true})`).join(', ');
+  deps.log?.info?.(
+    `[codex-watch] started enabled=${isWatchEnabled()} roots=[${rootsLogSummary}] initialFiles=${offsets.size}`,
+  );
 
-  const handleMapped = (sessionId: string, mapped: CodexEventMapped): void => {
-    if (deps.enabled && !deps.enabled()) return;
+  const handleMapped = (sessionId: string, mapped: CodexEventMapped, file: string): void => {
+    if (!isWatchEnabled()) return;
     if (!mapped.state) return;
     cancelTerminalClear(sessionId);
+    const prevState = deps.workStatus.stateOf(sessionId) ?? null;
     const stateChanged = deps.workStatus.setState(sessionId, mapped.state, deps.nextSeq());
     let taskChanged = false;
     if (mapped.task !== undefined) {
       taskChanged = deps.workStatus.setTask(sessionId, mapped.task);
     }
-    lastActiveAt.set(sessionId, now());
-    if (stateChanged || taskChanged) deps.publishWorkStatus();
+    const eventMs = now();
+    lastActiveAt.set(sessionId, eventMs);
+    lastEventAt = new Date(eventMs).toISOString();
+    lastEventSource = 'watcher';
+    lastState = mapped.state;
+    if (mapped.task !== undefined) lastTask = mapped.task;
+    deps.onEvent?.({ state: mapped.state, task: lastTask, at: lastEventAt, source: 'watcher', file });
+    if (stateChanged || taskChanged) {
+      deps.publishWorkStatus();
+      deps.log?.info?.(
+        `[codex-watch] transition session=${basename(file)} ${prevState ?? 'idle'}->${mapped.state} source=watcher`,
+      );
+    }
     if (stateChanged && mapped.notify && deps.pushNotifyFrame) {
       deps.pushNotifyFrame(mapped.notify);
     }
@@ -308,16 +425,19 @@ export function startCodexWatch(deps: CodexWatchDeps): CodexWatchHandle {
     } catch {
       return;
     }
+    const isNewFile = !offsets.has(file);
     let offset = offsets.get(file);
     if (offset === undefined) {
       offset = 0;
       partials.set(file, '');
+      deps.log?.info?.(`[codex-watch] tailing new rollout file=${basename(file)}`);
     } else if (size < offset) {
       offset = 0;
       partials.set(file, '');
     }
     if (size <= offset) {
-      offsets.set(file, size);
+      if (isNewFile || size < offset) offsets.set(file, size);
+      else offsets.set(file, size);
       return;
     }
     let fd: number;
@@ -340,7 +460,7 @@ export function startCodexWatch(deps: CodexWatchDeps): CodexWatchHandle {
         remainder = lines.pop() ?? '';
         for (const line of lines) {
           const mapped = mapCodexLine(line);
-          if (mapped) handleMapped(sessionId, mapped);
+          if (mapped) handleMapped(sessionId, mapped, file);
         }
       }
       offsets.set(file, offset);
@@ -358,7 +478,14 @@ export function startCodexWatch(deps: CodexWatchDeps): CodexWatchHandle {
 
   const pollNow = (): void => {
     if (stopped) return;
-    for (const file of recentRolloutFiles(sessionsRoot)) {
+    for (const root of sessionsRoots) {
+      const existsNow = existsSync(root);
+      if (existsNow && rootExists.get(root) !== true) {
+        deps.log?.info?.(`[codex-watch] root became available: ${root}`);
+      }
+      rootExists.set(root, existsNow);
+    }
+    for (const file of collectRecentFiles()) {
       readAppended(file);
     }
     const currentNow = now();
@@ -370,7 +497,12 @@ export function startCodexWatch(deps: CodexWatchDeps): CodexWatchHandle {
         continue;
       }
       if (state !== 'success' && state !== 'error' && currentNow - ts >= staleBusyMs) {
-        if (deps.workStatus.clear(sessionId)) clearedAny = true;
+        if (deps.workStatus.clear(sessionId)) {
+          clearedAny = true;
+          deps.log?.info?.(
+            `[codex-watch] transition session=${sessionId.replace(/^codex:/, '')} ${state}->idle source=watcher reason=stale-timeout`,
+          );
+        }
         lastActiveAt.delete(sessionId);
       }
     }
@@ -382,6 +514,15 @@ export function startCodexWatch(deps: CodexWatchDeps): CodexWatchHandle {
 
   return {
     pollNow,
+    getStatus: () => ({
+      enabled: !stopped && isWatchEnabled(),
+      watchedRoots: sessionsRoots.map((path) => ({ path, exists: existsSync(path) })),
+      trackedFiles: offsets.size,
+      lastEventAt,
+      lastEventSource,
+      lastState,
+      lastTask,
+    }),
     stop: () => {
       if (stopped) return;
       stopped = true;

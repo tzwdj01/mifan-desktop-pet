@@ -23,7 +23,8 @@ import { createPetLookup } from './plugin/pet-lookup.ts';
 import { createDownloadReport } from './plugin/download-report.ts';
 import { createWorkStatusBridge } from './plugin/work-status-bridge.ts';
 import { registerTodoReminders } from './plugin/todo-reminders.ts';
-import { startCodexWatch } from './codex-watch.ts';
+import { startCodexWatch, type CodexWatchHandle } from './codex-watch.ts';
+import { createWorkStatusEventTracker } from './work-status.ts';
 import { DEEPSEEK_OFFICIAL_PROVIDER_ID } from './balance/providers/deepseek-official.ts';
 import { ensureDeepseekAsrProvider } from './voice/builtin-deepseek-asr.ts';
 import { ensureDeepseekTtsProvider } from './voice/builtin-deepseek-tts.ts';
@@ -170,6 +171,9 @@ export function apply(ctx: any): void {
     },
   });
 
+  const workStatusEvents = createWorkStatusEventTracker();
+  const codexWatchHolder: { current?: CodexWatchHandle } = {};
+
   const deps: PetRouteDeps = {
     ...setup,
     ...petLookup,
@@ -180,6 +184,21 @@ export function apply(ctx: any): void {
     ...sessionNotify,
     ctx,
     todos,
+    recordWorkStatusEvent: (event) => workStatusEvents.record(event),
+    workStatusMeta: () => {
+      const snap = workStatus.snapshot();
+      const cw = codexWatchHolder.current?.getStatus();
+      const ev = workStatusEvents.read();
+      return {
+        codexWatchEnabled: cw?.enabled ?? false,
+        watchedRoots: cw?.watchedRoots ?? [],
+        trackedFiles: cw?.trackedFiles ?? 0,
+        lastEventAt: ev.lastEventAt ?? cw?.lastEventAt ?? null,
+        lastEventSource: ev.lastEventSource ?? cw?.lastEventSource ?? null,
+        currentState: snap.state,
+        currentTask: snap.task,
+      };
+    },
     // 环境查询：/environment 与 system 时间行共用同一个取数口。
     // 传了 city 就照传（空串 = 忽略配置、按 IP 定位，设置页「检测」走这条）；
     // 没传则交回 currentEnvironment 里注入的读取口。
@@ -275,8 +294,10 @@ export function apply(ctx: any): void {
         pushNotifyFrame,
         nextSeq: nextExternalWorkSeq,
         log,
+        onEvent: (event) => workStatusEvents.record({ source: event.source, at: event.at }),
       })
     : undefined;
+  codexWatchHolder.current = codexWatch;
 
   registerLifecycle({
     ctx,

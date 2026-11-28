@@ -23,7 +23,7 @@ import type { VoiceTarget } from '../surface.ts';
 import type { TodoStore } from '../todo/store.ts';
 import type { HearService } from '../voice/hear.ts';
 import type { VoiceService } from '../voice/speak.ts';
-import type { WorkStatusStore } from '../work-status.ts';
+import type { WorkStatusEventSource, WorkStatusMetaSnapshot, WorkStatusStore } from '../work-status.ts';
 
 /** 一次路由调用的输入：URL 已解析，`rest` 是去掉前缀并解码后的路径。 */
 export interface RouteInput {
@@ -168,4 +168,8 @@ export interface PetRouteDeps {
   readonly speech: HearService;
   /** 长期记忆实现目录（配置项 `memoryProvider` 的取值来源）。 */
   readonly memory: { list: () => MemoryCatalog };
+  /** 可选：读取 Codex / Hook 工作状态联动遥测快照。 */
+  readonly workStatusMeta?: () => WorkStatusMetaSnapshot;
+  /** 可选：记录外部 Hook 工作状态事件时间与来源。 */
+  readonly recordWorkStatusEvent?: (event: { source: WorkStatusEventSource; at?: string }) => void;
 }

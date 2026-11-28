@@ -293,6 +293,22 @@ paths:
         '405':
           $ref: '#/components/responses/MethodNotAllowed'
 
+  /dsh-pet-7340/work-status/meta:
+    get:
+      tags: [State]
+      operationId: getWorkStatusMeta
+      summary: 工作状态联动遥测快照
+      description: 只读返回 Codex 会话目录监听状态、追踪文件数、最近事件时间与来源（watcher / hook）。
+      responses:
+        '200':
+          description: 联动遥测快照。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkStatusMeta'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+
   /dsh-pet-7340/balance:
     post:
       tags: [Action]
@@ -2269,6 +2285,8 @@ paths:
                     description: |
                       DSH profile 名，用于拼接卸载命令
                       `dsh plugin --profile <名> remove dsh-pet`。反推不出时为空串。
+                  workStatusMeta:
+                    $ref: '#/components/schemas/WorkStatusMeta'
 
   /dsh-pet-7340/models:
     get:
@@ -3965,6 +3983,43 @@ components:
             - type: 'null'
         task:
           description: 当前任务详情（由 todo / write 工具提供），可为 `null`
+          oneOf:
+            - type: string
+            - type: 'null'
+
+    WorkStatusMeta:
+      type: object
+      required: [codexWatchEnabled, watchedRoots, trackedFiles, lastEventAt, lastEventSource, currentState, currentTask]
+      properties:
+        codexWatchEnabled:
+          type: boolean
+        watchedRoots:
+          type: array
+          items:
+            type: object
+            required: [path, exists]
+            properties:
+              path:
+                type: string
+              exists:
+                type: boolean
+        trackedFiles:
+          type: integer
+        lastEventAt:
+          oneOf:
+            - type: string
+            - type: 'null'
+        lastEventSource:
+          oneOf:
+            - type: string
+              enum: [watcher, hook]
+            - type: 'null'
+        currentState:
+          oneOf:
+            - type: string
+              enum: [thinking, working, result, waiting, success, error]
+            - type: 'null'
+        currentTask:
           oneOf:
             - type: string
             - type: 'null'
