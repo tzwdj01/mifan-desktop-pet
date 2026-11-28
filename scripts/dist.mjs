@@ -99,7 +99,7 @@ if (electronDist) {
 console.log(`[dist] target:        ${target} (${builderFlags.join(' ')})`);
 console.log(`[dist] electron dist: ${electronDist ?? '(electron-builder download)'}`);
 const cli = join(root, 'node_modules', 'electron-builder', 'out', 'cli', 'cli.js');
-const args = [cli, ...builderFlags];
+const args = [cli, ...builderFlags, '--publish', 'never'];
 if (electronDist) args.push(`--config.electronDist=${electronDist}`);
 const child = spawn(process.execPath, args, {
   cwd: root,
