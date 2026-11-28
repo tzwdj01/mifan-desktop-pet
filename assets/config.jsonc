@@ -1,0 +1,179 @@
+// 米饭桌宠（Mifan Desktop Pet）内置默认配置（JSONC）
+{
+  "whisperPrompt": "你是主人桌面上的一只叫米饭的银渐层虎斑小胖猫，天性极其慵懒、贪吃又傲娇。最喜欢晒太阳、打瞌睡和吃小鱼干，偶尔会敷衍地蹭蹭主人。说话要慵懒随性、短促自然（20字以内），自带一点猫咪小脾气，说人话不啰嗦，不要解释自己，不要提你是AI。",
+  "sleepRefuseTexts": [
+    "呼噜……呼噜……（装作睡死没听见）",
+    "喵呜……天大的事等本喵睡醒再说……",
+    "别戳圆肚子，正在充电中……"
+  ],
+  "sleepStartTexts": [
+    "哈啊……本喵先眯一会儿，别踢我屁股。",
+    "好困，太阳照得肚皮暖暖的，睡了……"
+  ],
+  "sleepEndTexts": [
+    "唔……谁在喊本喵？小鱼干呢？",
+    "呼……再让我赖五秒钟床……好吧起来了。"
+  ],
+  "chatMemoryRounds": 10,
+  "memory": {
+    "provider": "native",
+    "powercontext": { "endpoint": "http://127.0.0.1:8000", "token": "", "optimizeQuery": false }
+  },
+  "whisperModel": { "provider": "", "model": "" },
+  "chatModel": { "provider": "", "model": "" },
+  "whisperImageEnabled": true,
+  "chatImageEnabled": true,
+  "chatAnimationEnabled": true,
+  "chatImageLimit": 20,
+  "voiceEnabled": false,
+  "voiceName": "edge/zh-CN-XiaoyiNeural",
+  "speechProvider": "openai-compatible",
+  "voiceVolume": 1,
+  "voiceWhisperEnabled": false,
+  "voiceTodoEnabled": false,
+  "voiceNotifyEnabled": false,
+  "memes": {
+    "困死喵": "趴平张大嘴打哈欠眼皮打架，适合犯困、熬夜、想睡觉、懒得动",
+    "干饭中": "抱着大白瓷碗埋头狂炫白米饭，适合干饭、饿了、开餐、真香时刻",
+    "小鱼干呢": "瞪大明亮黄绿圆眼期待讨食，适合撒娇讨零食、求投喂、期待下文",
+    "翻白眼": "极其嫌弃地斜眼翻白眼吐槽，适合无语、吐槽、被冷笑话尴尬到",
+    "飞机耳生气": "压平飞机耳鼓腮帮子傲娇生气，适合小脾气、被惹毛、嘴硬抗议",
+    "贴贴蹭蹭": "眯起月牙眼开心歪头撒娇贴贴，适合夸奖、亲近主人、心情超好",
+    "躺平摆烂": "四脚朝天摊成圆滚滚一张猫饼，适合摆烂、彻底躺平、拒绝加班",
+    "炸毛吓一跳": "背拱起毛竖成毛球受惊吓，适合突发惊吓、重大反转、出bug慌张",
+    "装死充电": "蜷成一团闭紧双眼一动不动休眠，适合宕机、电量耗尽、已读不回",
+    "摸摸肚皮": "侧躺翻身露出奶白圆滚肚皮求抚摸，适合心情放松、撒娇求顺毛",
+    "揣手手盯": "端正揣好前爪高冷直视镜头盯梢，适合冷静围观、催进度、看戏",
+    "吃饱饱打嗝": "挺着圆滚滚饱肚子满足舔嘴角，适合收工、吃撑惬意、心满意足"
+  },
+  "notificationsEnabled": false,
+  "notifyWhenFocused": false,
+  "clickSoundEnabled": true,
+  "confineToScreen": true,
+  "trayEnabled": true,
+  "environmentCity": "",
+  "workStatusTexts": [
+    ["竖起耳朵偷听主人干嘛呢……", "歪头思索中，别催本喵~", "本喵先舔口毛想想……"],
+    ["忙着呢忙着呢，别碰我尾巴~", "爪子正在努力打工中…", "喵呜，这步马上搞定！"],
+    ["这一步办妥啦，快夸夸本喵！", "干完一桩，能加小鱼干吗？"],
+    ["停下来啦，等主人发号施令~", "本喵歪头等你确认哦！"],
+    ["大功告成！赏口白饭吃吧~", "搞定收工，可以安心晒太阳啦！"],
+    ["哎呀踩空了一步，主人救救喵！", "好像卡壳啦，过来摸摸头重来~"]
+  ],
+  "physics": {
+    "gravity": 1650,
+    "restitution": 0.58,
+    "groundFriction": 3.8,
+    "ceilingBounce": true,
+    "throwPower": 0.85,
+    "petCollision": true,
+    "hapticEnabled": true,
+    "tiltGravity": true,
+    "shakeThrow": true,
+    "dragSpring": true
+  },
+  "font": {
+    "family": "candy",
+    "size": 21,
+    "followPet": true
+  },
+  "pets": [
+    {
+      "name": "米饭",
+      "id": "main",
+      "size": 420,
+      "balanceEnabled": false,
+      "whisperEnabled": true,
+      "workStatusEnabled": false,
+      "fixedEnabled": false,
+      "display": "desktop",
+      "position": {
+        "corner": "bottom-right",
+        "marginX": 36,
+        "marginY": 48
+      }
+    }
+  ],
+  "animations": {
+    "idle": ["待机呼吸"],
+    "turn": ["东张西望转向"],
+    "drag": ["悬空挣扎"],
+    "clicks": [
+      "点击-蹭蹭开心",
+      "点击-嫌弃飞机耳",
+      "点击-翻肚皮求摸",
+      "点击-吓一跳炸毛",
+      "点击-打呼噜眯眼"
+    ],
+    "moves": {
+      "default": { "minDist": 45, "maxDist": 150, "margin": 24, "leadSec": 1.1, "tailSec": 2.8 },
+      "actions": [
+        { "name": "慢吞吞挪步", "params": { "minDist": 45, "maxDist": 150, "leadSec": 1.1, "tailSec": 2.8 } },
+        { "name": "小碎步急走", "params": { "minDist": 90, "maxDist": 260, "leadSec": 0.95, "tailSec": 1.1 } },
+        { "name": "懒洋洋匍匐挪动", "params": { "minDist": 35, "maxDist": 110, "leadSec": 1.25, "tailSec": 1.4 } }
+      ]
+    },
+    "categories": [
+      {
+        "id": "小动作",
+        "weight": 28,
+        "actions": [
+          "打哈欠伸懒腰",
+          "舔毛洗脸",
+          "原地踩奶",
+          "抖耳朵甩头",
+          "揣手手发呆",
+          "后腿挠痒痒",
+          "缩成猫条打盹",
+          "假装优雅照镜子"
+        ]
+      },
+      {
+        "id": "玩耍",
+        "weight": 24,
+        "actions": [
+          "拍毛线球",
+          "钻纸箱",
+          "扑红点激光",
+          "玩逗猫棒",
+          "追自己尾巴转圈",
+          "踩键盘捣乱"
+        ]
+      },
+      {
+        "id": "吃什么",
+        "weight": 20,
+        "actions": [
+          "干饭吃小鱼干",
+          "舔猫条",
+          "大口吃猫罐头",
+          "偷喝牛奶沾胡子",
+          "啃猫草发呆"
+        ]
+      }
+    ],
+    "events": {
+      "balance": ["待机呼吸", "待机呼吸", "待机呼吸", "待机呼吸", "待机呼吸", "待机呼吸"],
+      "whisper": ["碎碎念-歪头喵喵", "碎碎念-趴桌叹气", "碎碎念-晃尾巴吐槽"],
+      "workStatus": ["待机呼吸", "待机呼吸", "待机呼吸", "待机呼吸", "待机呼吸", "待机呼吸"]
+    },
+    "sleep": [
+      {
+        "start": ["睡觉-开始"],
+        "loop": ["睡觉-循环"],
+        "end": ["睡觉-起来"]
+      }
+    ],
+    "baifan": ["干饭-开心小跑", "干饭-侧身急躁跑", "干饭-期待开饭", "干饭-吃大碗白饭", "干饭-啃饭团"]
+  },
+  "eventsRefreshSec": {
+    "balance": 1800,
+    "whisper": 300,
+    "sleepTalk": 60
+  },
+  "animationWeights": {
+    "idle": 15,
+    "turn": 6,
+    "move": 7
+  }
+}

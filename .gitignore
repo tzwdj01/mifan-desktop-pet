@@ -1,0 +1,6 @@
+node_modules/
+dist-app/
+lib/
+*.tgz
+.DS_Store
+scratch/

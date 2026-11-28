@@ -1,0 +1,62 @@
+appId: com.mifan.pet
+productName: MifanPet
+copyright: Mifan Desktop Pet Contributors
+
+directories:
+  output: dist-app
+
+extraMetadata:
+  main: lib/app.js
+
+files:
+  - lib/**
+  - runtime/**
+  - assets/webm/**
+  - assets/fonts/**
+  - assets/pic/**
+  - assets/memes/**
+  - assets/sound/**
+  - assets/config.jsonc
+  - assets/logo.png
+  - assets/main-character.png
+  - '!assets/icon.*'
+  - LICENSE
+  - package.json
+  - '!node_modules/**'
+
+asar: true
+npmRebuild: false
+electronVersion: 43.3.0
+
+mac:
+  icon: assets/icon.icns
+  category: public.app-category.utilities
+  artifactName: 'MifanPet-mac-${arch}.${ext}'
+  target:
+    - target: dmg
+      arch:
+        - arm64
+        - x64
+    - target: zip
+      arch:
+        - arm64
+        - x64
+
+dmg:
+  title: 'MifanPet'
+
+win:
+  icon: assets/icon.ico
+  artifactName: 'MifanPet-win-${arch}.${ext}'
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: zip
+      arch:
+        - x64
+
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  perMachine: false

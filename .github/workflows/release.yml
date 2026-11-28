@@ -1,0 +1,107 @@
+name: Build & Release MifanPet
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-mac:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build, typecheck, and test
+        run: npm run build && npm run typecheck && npm test
+
+      - name: Package macOS installers (arm64 + x64)
+        env:
+          DSH_PET_ALLOW_ELECTRON_DOWNLOAD: '1'
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: node scripts/dist.mjs mac-all
+
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: mifan-mac
+          path: |
+            dist-app/*.dmg
+            dist-app/*.zip
+            dist-app/*.blockmap
+          if-no-files-found: error
+
+  build-win:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build, typecheck, and test
+        run: npm run build && npm run typecheck && npm test
+
+      - name: Package Windows installer (x64)
+        env:
+          DSH_PET_ALLOW_ELECTRON_DOWNLOAD: '1'
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: node scripts/dist.mjs win-x64
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: mifan-win
+          path: |
+            dist-app/*.exe
+            dist-app/*.zip
+            dist-app/*.blockmap
+          if-no-files-found: error
+
+  release:
+    needs: [build-mac, build-win]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/**/*
+          body: |
+            ## 米饭桌面宠物（MifanPet）${{ github.ref_name }}
+
+            ### 安装说明（开源版本暂未购买商业代码签名证书）
+            - **macOS（Apple Silicon `arm64` / Intel `x64`）**：
+              下载对应 `.dmg`，将 **MifanPet** 拖入「应用程序」文件夹。首次打开若系统提示“已损坏 / 无法验证开发者”，在终端执行一次：
+              ```bash
+              xattr -cr /Applications/MifanPet.app
+              ```
+              然后正常双击启动（或在「系统设置 → 隐私与安全性」中点击“仍要打开”）。
+            - **Windows（64 位 `.exe` 安装包 / `.zip` 免安装版）**：
+              首次运行若触发 Microsoft Defender SmartScreen 拦截，点击「更多信息 → 仍要运行」即可。
