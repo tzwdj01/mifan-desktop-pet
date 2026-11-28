@@ -31,6 +31,8 @@ electronVersion: 43.3.0
 mac:
   icon: assets/icon.icns
   category: public.app-category.utilities
+  extendInfo:
+    CFBundleDisplayName: 米饭桌宠
   artifactName: 'MifanPet-mac-${arch}.${ext}'
   target:
     - target: dmg
@@ -60,3 +62,4 @@ nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
   perMachine: false
+  shortcutName: 米饭桌宠
