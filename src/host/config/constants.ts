@@ -74,6 +74,7 @@ export const GLOBAL_DEFAULT_KEYS = [
   'whisperModel',
   'chatModel',
   'eventsRefreshSec',
+  'showDockIcon',
   'updateCheckEnabled',
   'updateCheckIntervalHours',
 ] as const;

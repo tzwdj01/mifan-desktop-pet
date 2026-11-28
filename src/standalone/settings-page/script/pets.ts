@@ -56,6 +56,7 @@ function pickGlobals(main) {
     chatAnimationEnabled: source.chatAnimationEnabled === true,
     confineToScreen: source.confineToScreen === true,
     trayEnabled: source.trayEnabled !== false,
+    showDockIcon: source.showDockIcon !== false,
     updateCheckEnabled: source.updateCheckEnabled !== false,
     updateCheckIntervalHours: [1, 3, 6, 12, 24].includes(Number(source.updateCheckIntervalHours))
       ? Number(source.updateCheckIntervalHours)
@@ -153,6 +154,7 @@ function petsBody() {
     chatAnimationEnabled: state.globals.chatAnimationEnabled,
     confineToScreen: state.globals.confineToScreen,
     trayEnabled: state.globals.trayEnabled,
+    showDockIcon: state.globals.showDockIcon,
     updateCheckEnabled: state.globals.updateCheckEnabled,
     updateCheckIntervalHours: Number(state.globals.updateCheckIntervalHours) || 6,
     voiceEnabled: state.globals.voiceEnabled,

@@ -16,6 +16,8 @@ ASSETS = ROOT / "assets"
 LOGO_PATH = ASSETS / "logo.png"
 ICO_PATH = ASSETS / "icon.ico"
 ICNS_PATH = ASSETS / "icon.icns"
+TRAY_1X_PATH = ASSETS / "trayTemplate.png"
+TRAY_2X_PATH = ASSETS / "trayTemplate@2x.png"
 PIC_DIR = ASSETS / "pic"
 
 NOTIFY_BADGES = [
@@ -117,12 +119,48 @@ def build_notify_badges() -> None:
     print(f"OK generated {len(NOTIFY_BADGES)} Mifan notify badges in {PIC_DIR}")
 
 
+def build_tray_template() -> None:
+    """Generate 18x18 & 36x36 monochrome black+alpha cat-head silhouette for macOS menu bar."""
+    hi = 288
+    mask = Image.new("L", (hi, hi), 0)
+    d = ImageDraw.Draw(mask)
+
+    # Plump cat head silhouette
+    d.ellipse((32, 86, 256, 258), fill=255)
+    # Rounded cat ears flowing smoothly from cheeks
+    d.polygon([(38, 168), (54, 42), (126, 98)], fill=255)
+    d.polygon([(250, 168), (234, 42), (162, 98)], fill=255)
+    d.ellipse((46, 36, 68, 58), fill=255)
+    d.ellipse((220, 36, 242, 58), fill=255)
+
+    # Carve out bold negative-space features so it stays unmistakable even at 18x18
+    # Eyes (large round-oval)
+    d.ellipse((78, 134, 118, 178), fill=0)
+    d.ellipse((170, 134, 210, 178), fill=0)
+    # Cute cat nose / mouth accent
+    d.polygon([(130, 186), (158, 186), (144, 204)], fill=0)
+    # Minimal crisp whisker notches cut cleanly on left/right cheeks
+    d.line([(24, 176), (62, 182)], fill=0, width=13)
+    d.line([(26, 206), (64, 200)], fill=0, width=13)
+    d.line([(264, 176), (226, 182)], fill=0, width=13)
+    d.line([(262, 206), (224, 200)], fill=0, width=13)
+
+    black_rgb = Image.new("RGB", (hi, hi), (0, 0, 0))
+    rgba_hi = Image.merge("RGBA", (*black_rgb.split(), mask))
+    rgba_2x = rgba_hi.resize((36, 36), Image.Resampling.LANCZOS)
+    rgba_1x = rgba_hi.resize((18, 18), Image.Resampling.LANCZOS)
+    rgba_2x.save(TRAY_2X_PATH, optimize=True)
+    rgba_1x.save(TRAY_1X_PATH, optimize=True)
+    print(f"OK tray templates -> {TRAY_1X_PATH} (18x18), {TRAY_2X_PATH} (36x36)")
+
+
 def main() -> int:
     if not LOGO_PATH.exists():
         raise FileNotFoundError(f"Missing {LOGO_PATH}")
     build_ico()
     if "--icns" in sys.argv:
         build_icns()
+    build_tray_template()
     build_notify_badges()
     return 0
 

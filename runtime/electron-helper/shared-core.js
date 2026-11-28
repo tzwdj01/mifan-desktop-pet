@@ -1199,6 +1199,7 @@ const SLEEP_ALLOWED_ACTIONS = [
 	"set-display",
 	"reload",
 	"check-update",
+	"quit-app",
 	"third-party"
 ];
 const isSleepAllowedAction = (action) => action !== void 0 && SLEEP_ALLOWED_ACTIONS.includes(action);

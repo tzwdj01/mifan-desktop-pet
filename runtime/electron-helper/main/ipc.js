@@ -17,7 +17,7 @@ const { decideWindowIgnore } = require('../pointer-target.js');
  * @param deps.openTarget - 菜单首项的去向：desktop 唤起桌面应用；其余形态交给默认浏览器打开已鉴权地址。
  * @param deps.petRoute - 宠物路由前缀。
  */
-function registerIpc({ ipcMain, petWindows, shell, openTarget, petRoute }) {
+function registerIpc({ ipcMain, petWindows, shell, openTarget, petRoute, onQuitApp }) {
   // 宠物窗口跟随：renderer 逐帧上报窗口内容区位置/尺寸
   ipcMain.on('pet:set-bounds', (event, bounds) => {
     const win = BrowserWindow.fromWebContents(event.sender);
@@ -177,6 +177,11 @@ function registerIpc({ ipcMain, petWindows, shell, openTarget, petRoute }) {
     shell.openExternal(url).catch((error) => {
       console.error('[dsh-pet-desktop-helper] openExternalRelease failed:', error);
     });
+  });
+
+  // 独立模式「退出米饭」：走与托盘 / ⌘Q 同一套优雅退出链路。
+  ipcMain.on('pet:quit-app', () => {
+    if (typeof onQuitApp === 'function') onQuitApp();
   });
 
   // 只叫窗口、不改去向：被别的窗口挡住时把主窗口提到前台。

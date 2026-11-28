@@ -51,6 +51,7 @@
   "clickSoundEnabled": true,
   "confineToScreen": true,
   "trayEnabled": true,
+  "showDockIcon": true,
   "updateCheckEnabled": true,
   "updateCheckIntervalHours": 6,
   "environmentCity": "",

@@ -240,6 +240,9 @@ export function topFieldValid(key: string, value: unknown): boolean {
     case 'trayEnabled':
       // 桌面模式系统托盘开关（main 条目顶层；helper 读它决定建不建托盘图标）
       return typeof value === 'boolean';
+    case 'showDockIcon':
+      // macOS Dock 图标显示开关（默认 true；false 时隐藏 Dock 与顶部应用菜单）
+      return typeof value === 'boolean';
     case 'updateCheckEnabled':
       return typeof value === 'boolean';
     case 'updateCheckIntervalHours':

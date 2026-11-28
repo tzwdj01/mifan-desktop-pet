@@ -67,6 +67,8 @@
     "assets/sound",
     "assets/config.jsonc",
     "assets/logo.png",
+    "assets/trayTemplate.png",
+    "assets/trayTemplate@2x.png",
     "assets/main-character.png",
     "scripts/ensure-electron.mjs",
     "cordis.patch.yml"

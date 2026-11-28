@@ -153,8 +153,9 @@ async function boot(): Promise<void> {
   apply(context.ctx);
   log(`apply() 完成：routes=${routes.length} 失败=${context.failures.length}`);
 
-  // helper 读它决定建几个窗口；读不到时它会回落到单个默认窗口，首帧再由渲染端自校正
+  // helper 读它决定建几个窗口与 macOS 是否显示 Dock 图标；读不到时各自回落默认
   process.env.DSH_PET_PETS = JSON.stringify(desktopPets());
+  process.env.DSH_PET_SHOW_DOCK = readShowDockFlag() ? '1' : '0';
 
   // 同进程跑 Helper：建窗、托盘、IPC、碰撞都在它内部完成（CJS，需要 require）。
   // 渲染端日志必须转出来——打包后的应用没有控制台，渲染端报错只会表现成「窗口透明」。
@@ -210,6 +211,15 @@ function desktopPets(): Array<{ id: string; size: number }> {
   } catch (error) {
     log(`读配置失败（回落单窗）：${error instanceof Error ? error.message : String(error)}`);
     return [];
+  }
+}
+
+/** 读取 macOS Dock 图标显示开关（默认 true）。 */
+function readShowDockFlag(): boolean {
+  try {
+    return readAllConfig(configPathsFor(packageRoot, dshHomeDir())).main?.showDockIcon !== false;
+  } catch {
+    return true;
   }
 }
 

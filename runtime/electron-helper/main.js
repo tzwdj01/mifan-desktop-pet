@@ -223,6 +223,119 @@ const petWindows = createWindows({
   topmostLevel,
   taskbarWatchdogEnabled: taskbarWatchdogEnabledFromEnv(process.env.DSH_PET_TASKBAR_WATCHDOG),
 });
+function openStandaloneSettings() {
+  const targetUrl = process.env.DSH_PET_SITE_URL || ORIGIN + '/standalone-ai/';
+  if (/^https?:[/][/]/.test(targetUrl)) {
+    shell.openExternal(targetUrl).catch((error) => {
+      console.error('[dsh-pet-desktop-helper] open settings failed:', error);
+    });
+  }
+}
+
+function triggerTrayCheckUpdate() {
+  const firstWin = [...petWindows.state.windows.values()].find((w) => w && !w.isDestroyed());
+  if (firstWin) {
+    firstWin.webContents.send('pet:tray-check-update');
+    return;
+  }
+  openStandaloneSettings();
+}
+
+function requestAppQuit() {
+  if (APP_MODE || !BRIDGE) {
+    app.quit();
+    return;
+  }
+  Promise.resolve(bridge.hostRequest('GET', PET_ROUTE + '/quit'))
+    .then((res) => {
+      const parsed = JSON.parse((res && res.body) || '{}');
+      if (parsed.canQuit === true) return bridge.hostRequest('POST', PET_ROUTE + '/quit');
+      return undefined;
+    })
+    .catch((e) => {
+      console.error('[dsh-pet-desktop-helper] quit request failed:', String(e && e.message ? e.message : e));
+    });
+}
+
+function buildMacMenus() {
+  const dockItems =
+    OPEN_TARGET === 'standalone'
+      ? [
+          { label: '打开米饭设置', click: () => openStandaloneSettings() },
+          { label: '检查更新', click: () => triggerTrayCheckUpdate() },
+        ]
+      : [];
+  if (app.dock && typeof app.dock.setMenu === 'function' && dockItems.length > 0) {
+    app.dock.setMenu(Menu.buildFromTemplate(dockItems));
+  }
+  const appSubmenu = [
+    { label: '关于米饭桌宠', role: 'about' },
+    { type: 'separator' },
+    ...(OPEN_TARGET === 'standalone'
+      ? [
+          { label: '打开米饭设置…', accelerator: 'CommandOrControl+,', click: () => openStandaloneSettings() },
+          { label: '检查更新', click: () => triggerTrayCheckUpdate() },
+          { type: 'separator' },
+        ]
+      : []),
+    { label: '隐藏米饭', role: 'hide' },
+    { label: '隐藏其他', role: 'hideOthers' },
+    { label: '全部显示', role: 'unhide' },
+    { type: 'separator' },
+    {
+      label: '退出米饭',
+      accelerator: 'CommandOrControl+Q',
+      click: () => requestAppQuit(),
+    },
+  ];
+  if (typeof Menu.setApplicationMenu === 'function') {
+    Menu.setApplicationMenu(
+      Menu.buildFromTemplate([
+        { label: '米饭桌宠', submenu: appSubmenu },
+        {
+          label: '编辑',
+          submenu: [
+            { label: '撤销', role: 'undo' },
+            { label: '重做', role: 'redo' },
+            { type: 'separator' },
+            { label: '剪切', role: 'cut' },
+            { label: '复制', role: 'copy' },
+            { label: '粘贴', role: 'paste' },
+            { label: '全选', role: 'selectAll' },
+          ],
+        },
+        {
+          label: '窗口',
+          submenu: [{ label: '关闭窗口', role: 'close' }],
+        },
+      ]),
+    );
+  }
+}
+
+function applyMacDockState(showDock) {
+  if (process.platform !== 'darwin' || !app.dock) return;
+  if (showDock) {
+    if (typeof app.dock.show === 'function') void Promise.resolve(app.dock.show()).catch(() => undefined);
+    buildMacMenus();
+    return;
+  }
+  if (typeof app.dock.hide === 'function') app.dock.hide();
+  if (typeof Menu.setApplicationMenu === 'function') Menu.setApplicationMenu(null);
+}
+
+async function syncDockAndMenuFromConfig() {
+  if (process.platform !== 'darwin' || !app.dock) return;
+  try {
+    const res = await bridge.hostRequest('GET', PET_ROUTE + '/config');
+    const merged = JSON.parse((res && res.body) || '{}');
+    const showDock = !(merged && merged.main && merged.main.showDockIcon === false);
+    applyMacDockState(showDock);
+  } catch {
+    applyMacDockState(process.env.DSH_PET_SHOW_DOCK !== '0');
+  }
+}
+
 /** 托盘：显示开关与退出入口。 */
 const tray = createTray({
   app,
@@ -237,19 +350,8 @@ const tray = createTray({
   petRoute: PET_ROUTE,
   platform: TRAY_PLATFORM,
   helperDir: __dirname,
-  onCheckUpdate: () => {
-    const firstWin = [...petWindows.state.windows.values()].find((w) => w && !w.isDestroyed());
-    if (firstWin) {
-      firstWin.webContents.send('pet:tray-check-update');
-      return;
-    }
-    const targetUrl = process.env.DSH_PET_SITE_URL || ORIGIN + '/standalone-ai/';
-    if (/^https?:[/][/]/.test(targetUrl)) {
-      shell.openExternal(targetUrl).catch((error) => {
-        console.error('[dsh-pet-desktop-helper] tray open settings failed:', error);
-      });
-    }
-  },
+  onCheckUpdate: triggerTrayCheckUpdate,
+  onQuit: requestAppQuit,
 });
 
 /**
@@ -262,6 +364,7 @@ if (process.env.DSH_PET_IN_PROCESS === '1') {
     petWindows.closeAll();
     petWindows.create();
     await tray.refresh();
+    await syncDockAndMenuFromConfig();
   };
 }
 
@@ -298,11 +401,14 @@ app.whenReady().then(() => {
     bridge.startCallback(); // 宿主应答回调服务器（stdin 在 Electron 主进程不可用，改走本地 HTTP）
   }
 
-  // macOS：桌面宠物不该占 Dock。不跟 trayEnabled 联动——宠物本体的右键菜单仍在，桌面侧还能操作。
-  if (TRAY_PLATFORM.hideDock && app.dock) app.dock.hide();
+  // macOS：是否显示 Dock 图标与顶部应用菜单受 main.showDockIcon 控制（默认开启，支持右键 Dock 与 ⌘Q 退出）。
+  if (process.platform === 'darwin' && app.dock) {
+    applyMacDockState(process.env.DSH_PET_SHOW_DOCK !== '0');
+  }
 
   // 托盘：不 await（建窗与建托盘互不依赖），内部自己等 bridge 回调服务就绪
   void tray.start();
+  void syncDockAndMenuFromConfig();
 
   linuxPointer?.start();
   petWindows.create();
@@ -315,7 +421,14 @@ app.whenReady().then(() => {
   powerMonitor.on('resume', reassertTaskbar);
   powerMonitor.on('unlock-screen', reassertTaskbar);
 
-  registerIpc({ ipcMain, petWindows, shell, openTarget: OPEN_TARGET, petRoute: PET_ROUTE });
+  registerIpc({
+    ipcMain,
+    petWindows,
+    shell,
+    openTarget: OPEN_TARGET,
+    petRoute: PET_ROUTE,
+    onQuitApp: requestAppQuit,
+  });
   createDisplaySync({ screen, petWindows, dpi });
 
   // 冒烟自检（默认关闭）：DSH_PET_SMOKE=1 时延时截图到 DSH_PET_SMOKE_OUT 后退出，

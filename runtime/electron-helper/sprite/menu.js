@@ -63,7 +63,12 @@ Object.assign(PetSprite.prototype, {
     // 第三方菜单项统一收在「更多」下：label 唯一的直接平铺，label 重名的按 owner 分子菜单。
     // 放在最后——「更多」不插在工具项与动作之间。
     const more = S.buildMoreBranch(this.menuItems);
-    const tree = tools.concat(S.buildMenuTree(this.animations), tail, more ? [more] : []);
+    const tree = tools.concat(
+      S.buildMenuTree(this.animations),
+      tail,
+      more ? [more] : [],
+      OPEN_TARGET === 'standalone' ? [{ label: '退出米饭', action: 'quit-app' }] : [],
+    );
     if (!tree.length) return;
     this.menuOpen = true;
     this.setInteractive(true); // 菜单是窗口内 DOM：悬停期间整窗保持可交互，关闭后恢复命中区穿透
@@ -154,6 +159,10 @@ Object.assign(PetSprite.prototype, {
     }
     if (leaf.action === 'reload') {
       this.reloadDesktop(); // 请宿主重启桌面 Helper：全部桌面宠物窗口按最新配置重建
+      return;
+    }
+    if (leaf.action === 'quit-app') {
+      this.quitDesktopApp(); // 独立应用右键「退出米饭」：与托盘 / ⌘Q 共用同一退出链路
       return;
     }
     if (!leaf.anim) return;
@@ -402,6 +411,17 @@ Object.assign(PetSprite.prototype, {
   /** 右键「检查更新」：强制向本机 /standalone-ai/check-update?force=1 询查 GitHub 最新版本并弹交互气泡。 */
   checkUpdateFromMenu() {
     void runManualUpdateCheck(this);
+  },
+
+  /** 独立应用右键「退出米饭」：通知主进程执行与托盘 / ⌘Q 一致的退出。 */
+  quitDesktopApp() {
+    if (window.petBridge && typeof window.petBridge.quitApp === 'function') {
+      window.petBridge.quitApp();
+      return;
+    }
+    fetch(BASE + '/quit', { method: 'POST' }).catch((e) => {
+      console.warn('[dsh-pet] 退出请求失败（宿主不可达？）', e);
+    });
   },
 
   // 「显示位置」菜单：改这一只宠物的 display，写它自己的配置，再由宿主重载生效。取值直接来自菜单项，

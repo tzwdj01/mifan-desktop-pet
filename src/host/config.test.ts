@@ -444,6 +444,25 @@ describe('saveUserConfig —— 系统托盘开关（trayEnabled）', () => {
   });
 });
 
+describe('saveUserConfig & readAllConfig —— macOS Dock 开关（showDockIcon）', () => {
+  test('非法值整包拒绝，合法值保存与透传', () => {
+    assert.equal(saveUserConfig({ pets: PETS, showDockIcon: 'false' }, undefined), null);
+    assert.equal(saveUserConfig({ pets: PETS, showDockIcon: 1 }, undefined), null);
+    const preserved = saveUserConfig({ pets: PETS }, { showDockIcon: false }) as Record<string, unknown>;
+    assert.equal(preserved.showDockIcon, false);
+    const updated = saveUserConfig({ pets: PETS, showDockIcon: false }, { showDockIcon: true }) as Record<
+      string,
+      unknown
+    >;
+    assert.equal(updated.showDockIcon, false);
+  });
+
+  test('readAllConfig 合法取用户层，非法回 fallback true', () => {
+    assert.equal(readAllConfig(withBase({ showDockIcon: true }, { showDockIcon: false })).main.showDockIcon, false);
+    assert.equal(readAllConfig(withBase({ showDockIcon: true }, { showDockIcon: 'bad' })).main.showDockIcon, true);
+  });
+});
+
 describe('saveUserConfig & readAllConfig —— 自动检查更新开关与间隔', () => {
   test('updateCheckEnabled 非布尔与 updateCheckIntervalHours 非白名单均整包拒绝', () => {
     assert.equal(saveUserConfig({ pets: PETS, updateCheckEnabled: 'true' }, undefined), null);

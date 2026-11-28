@@ -222,6 +222,8 @@ export interface ClientConfig {
    *  （含 display 为 web/none 的），勾选即可切回桌面；false = 不建。
    *  缺失默认 true。关掉后「把不在桌面的宠物叫回桌面」在桌面侧没有入口，只能走设置页或网页端右键菜单。 */
   trayEnabled: boolean;
+  /** macOS 是否显示 Dock 图标与顶部应用菜单（默认 true）。 */
+  showDockIcon?: boolean;
   /** 是否定期自动检查 GitHub Releases 更新（默认 true）。 */
   updateCheckEnabled?: boolean;
   /** 自动检查更新间隔小时数（可选 1 / 3 / 6 / 12 / 24，默认 6）。 */

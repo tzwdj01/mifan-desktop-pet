@@ -28,6 +28,13 @@ function globalFlagsCard() {
     toggleRow('g-chat-anim', '对话动作联动', '对话时让模型挑一个动作当场表演。', g.chatAnimationEnabled, (value) => setGlobal('chatAnimationEnabled', value)),
     toggleRow('g-confine', '锁定在当前屏幕', '抛掷与自主漫游只在当前所在的这块屏幕里活动。', g.confineToScreen, (value) => setGlobal('confineToScreen', value)),
     toggleRow('g-tray', '系统托盘图标', '桌面模式常驻托盘；关掉后只能从任务栏找回。', g.trayEnabled, (value) => setGlobal('trayEnabled', value)),
+    toggleRow(
+      'g-dock-icon',
+      '在程序坞（Dock）显示图标',
+      '仅 macOS：显示 Dock 图标与顶部应用菜单（支持右键 Dock 与 ⌘Q 退出）；关闭后仅留菜单栏托盘与宠物右键退出。',
+      g.showDockIcon,
+      (value) => setGlobal('showDockIcon', value),
+    ),
   ]);
 }
 

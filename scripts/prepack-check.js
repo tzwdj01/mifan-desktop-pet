@@ -87,6 +87,8 @@ const required = [
   'runtime/electron-helper/sprite/window-fit.js', // 桌面模式窗口落位与钳制补偿（sprite.js 的原型扩展，须在其后加载）
   'runtime/electron-helper/shared-core.js', // 桌面模式共享纯逻辑（src/shared 构建产物，window.PetShared）
   'runtime/electron-helper/index.html', // 桌面模式页面壳
+  'assets/trayTemplate.png', // macOS 菜单栏单色模板托盘图标（18x18）
+  'assets/trayTemplate@2x.png', // macOS Retina 菜单栏单色模板托盘图标（36x36）
 ];
 for (const f of required) {
   existsSync(join(ROOT, f)) ? ok(`exists ${f}`) : fail(`missing ${f}`);

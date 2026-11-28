@@ -38,6 +38,7 @@ function createTray({
   platform,
   helperDir,
   onCheckUpdate,
+  onQuit,
 }) {
   const isDesktopDisplay = (display) => display === 'desktop' || display === 'both';
 
@@ -54,17 +55,23 @@ function createTray({
     });
   }
 
-  /** 托盘图标：使用 18×18 全彩圆角猫头图（不启用 macOS template monochrome，防止彩色圆角方块变成黑块） */
+  /** 托盘图标：macOS 使用 18×18 单色模板图（@2x 自动识别，随菜单栏深浅色自动反白/黑）；其余平台用 18×18 全彩图。 */
   function trayIcon() {
-    const file = path.join(helperDir, '..', '..', 'assets', 'logo.png');
+    const file = path.join(helperDir, '..', '..', 'assets', platform.templateImage ? 'trayTemplate.png' : 'logo.png');
     let img = nativeImage.createFromPath(file);
+    if (img.isEmpty() && platform.templateImage) {
+      img = nativeImage.createFromPath(path.join(helperDir, '..', '..', 'assets', 'logo.png'));
+    }
     if (img.isEmpty()) {
       // 读不到图标 = 托盘不可见但菜单逻辑照跑，最难查的一种坏法：必须留下能定位的日志
       console.error('[dsh-pet-desktop-helper] tray icon missing or unreadable: ' + file);
       return img;
     }
-    img = img.resize({ width: 18, height: 18 });
-    return img;
+    if (platform.templateImage) {
+      if (typeof img.setTemplateImage === 'function') img.setTemplateImage(true);
+      return img;
+    }
+    return img.resize({ width: 18, height: 18 });
   }
 
   /**
@@ -109,6 +116,10 @@ function createTray({
     if (!pets.length) return null; // 配置里没有任何宠物：没有可切换的对象，不建托盘
     const canQuit = await canQuitSelf();
     const quitApp = () => {
+      if (typeof onQuit === 'function') {
+        onQuit();
+        return;
+      }
       if (!isBridge || appMode) {
         app.quit();
         return;

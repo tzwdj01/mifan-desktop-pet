@@ -137,6 +137,8 @@ export function saveUserConfig(
   // 系统托盘开关（全局，仅桌面模式）：与上面几个全局布尔同语义——传了必须是布尔，没传走透传保留。
   const te = o.trayEnabled;
   if (te !== undefined && typeof te !== 'boolean') return null;
+  const sdi = o.showDockIcon;
+  if (sdi !== undefined && typeof sdi !== 'boolean') return null;
   const uce = o.updateCheckEnabled;
   if (uce !== undefined && typeof uce !== 'boolean') return null;
   const ucih = o.updateCheckIntervalHours;
@@ -217,6 +219,7 @@ export function saveUserConfig(
   if (mem !== undefined) outConfig.memory = cleanMemory(mem as Record<string, unknown>);
   if (ec !== undefined) outConfig.environmentCity = String(ec).trim();
   if (te !== undefined) outConfig.trayEnabled = te;
+  if (sdi !== undefined) outConfig.showDockIcon = sdi;
   if (uce !== undefined) outConfig.updateCheckEnabled = uce;
   if (ucih !== undefined) outConfig.updateCheckIntervalHours = ucih;
   if (ph !== undefined) outConfig.physics = ph;
@@ -249,6 +252,7 @@ export function saveUserConfig(
   if (mem !== undefined) bodyOwned.add('memory');
   if (ec !== undefined) bodyOwned.add('environmentCity');
   if (te !== undefined) bodyOwned.add('trayEnabled');
+  if (sdi !== undefined) bodyOwned.add('showDockIcon');
   if (uce !== undefined) bodyOwned.add('updateCheckEnabled');
   if (ucih !== undefined) bodyOwned.add('updateCheckIntervalHours');
   if (ph !== undefined) bodyOwned.add('physics');

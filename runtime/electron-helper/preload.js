@@ -57,6 +57,10 @@ contextBridge.exposeInMainWorld('petBridge', {
   openExternalRelease(url) {
     ipcRenderer.send('pet:open-external-release', { url });
   },
+  // 右键「退出米饭」触发与托盘退出一致的退出流程。
+  quitApp() {
+    ipcRenderer.send('pet:quit-app');
+  },
   // 托盘「检查更新」触发主宠渲染端执行一次强制检查。
   onCheckUpdate(cb) {
     ipcRenderer.on('pet:tray-check-update', () => cb());

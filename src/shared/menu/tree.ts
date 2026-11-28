@@ -19,6 +19,7 @@ const SLEEP_ALLOWED_ACTIONS: readonly string[] = [
   'set-display',
   'reload',
   'check-update',
+  'quit-app',
   'third-party',
 ];
 
