@@ -77,6 +77,7 @@ export const GLOBAL_DEFAULT_KEYS = [
   'showDockIcon',
   'updateCheckEnabled',
   'updateCheckIntervalHours',
+  'actionPacks',
 ] as const;
 
 /** 已告警过的 文件:字段（进程内去重：同一问题只告警一次，避免每请求刷屏；重启重置） */

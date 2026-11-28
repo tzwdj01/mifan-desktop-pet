@@ -10,7 +10,71 @@
 export function globalsScript(): string {
   return `
 function globalCards() {
-  return [globalFlagsCard, voiceCard, fontCard, physicsCard, motionCard, modelCard, memoryCard, environmentCard, codexBridgeCard, updateCard, advancedCard];
+  return [globalFlagsCard, actionPacksCard, voiceCard, fontCard, physicsCard, motionCard, modelCard, memoryCard, environmentCard, codexBridgeCard, updateCard, advancedCard];
+}
+
+function actionPacksCard() {
+  const packs = (state.globals && state.globals.actionPacks) || {};
+  const keys = Object.keys(packs);
+  const metaList = state.meta && Array.isArray(state.meta.actionPacksMeta) ? state.meta.actionPacksMeta : [];
+  const metaById = {};
+  for (const item of metaList) {
+    if (item && item.id) metaById[item.id] = item;
+  }
+  const controls = [];
+  if (keys.length === 0) {
+    controls.push(make('p', { class: 'empty', text: '当前条目未定义 actionPacks 动作包。' }));
+  } else {
+    for (const key of keys) {
+      const pack = packs[key];
+      if (!pack || typeof pack !== 'object') continue;
+      const meta = metaById[key];
+      const total = Array.isArray(pack.actions) ? pack.actions.length : 0;
+      const ready = meta && Number.isFinite(meta.ready) ? meta.ready : 0;
+      const holidayNote = meta && meta.matchedHoliday ? ' · 当前命中节日窗：' + meta.matchedHoliday : '';
+      const emptyNote = ready === 0 ? '（暂未入库动画，放入素材后自动解锁）' : '';
+      const hint = '已就绪 ' + ready + '/' + total + ' 个动作' + holidayNote + emptyNote;
+      const title = String(pack.label || key) + '动作包';
+      if (key === 'festival' || typeof pack.enabled === 'string') {
+        const mode = typeof pack.enabled === 'string' ? pack.enabled : pack.enabled ? 'on' : 'off';
+        controls.push(
+          selectField(
+            'g-pack-' + key,
+            title,
+            mode,
+            [
+              { value: 'auto', label: '自动（春节 / 中秋 / 万圣 / 圣诞 / 跨年前后 3 天）' },
+              { value: 'on', label: '始终开启' },
+              { value: 'off', label: '关闭' },
+            ],
+            (value) => {
+              pack.enabled = value;
+            },
+            hint,
+          ),
+        );
+      } else {
+        controls.push(
+          toggleRow(
+            'g-pack-' + key,
+            title,
+            hint,
+            pack.enabled === true,
+            (value) => {
+              pack.enabled = value;
+            },
+          ),
+        );
+      }
+    }
+  }
+  controls.push(
+    make('p', {
+      class: 'fieldHint',
+      text: '已启用的动作包会自动并入闲置随机、碎碎念、右键菜单动作树与对话动作联动；「工作状态」6 档与「仰睡」第 2 套睡姿也会在对应素材就绪后自动升级。',
+    }),
+  );
+  return card('扩展动作包与时节联动', '按主题开关动作包；缺少尚未生成的素材时会自动跳过或回落默认动作，绝不播放报错。', controls);
 }
 
 function setGlobal(key, value) {

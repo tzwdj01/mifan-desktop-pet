@@ -6,7 +6,8 @@
  * @module dsh-pet/src/host/config/read
  */
 import { existsSync, readdirSync, renameSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { createAssetChecker, resolveEntryActionPacks, type ActionPackRuntimeMeta } from '../action-packs.ts';
 import { warnOnce } from './constants.ts';
 import type { ConfigPaths } from './constants.ts';
 import { effectiveUserFile, readJsonc } from './jsonc.ts';
@@ -65,11 +66,25 @@ export function readPetConfigEntry(
   return hit ? { path: hit.path, raw: readJsonc(hit.path) } : undefined;
 }
 
+function defaultAssetChecker(paths: ConfigPaths): (name: string) => boolean {
+  const userDir = dirname(paths.userFile);
+  const assetDir = dirname(paths.defaultFile);
+  return createAssetChecker([
+    join(userDir, 'main-animation', 'webm'),
+    join(userDir, 'main-animation', 'mov'),
+    join(assetDir, 'webm'),
+    join(assetDir, 'mov'),
+  ]);
+}
+
 /**
  * 唯一读取函数：内置默认 + 用户主配置 + 文件宠物逐字段合并后的成品聚合。
  * 每个条目都是原文件结构且字段已填满，消费端直接读；每次调用重新读文件，改配置即刻生效。
  */
-export function readAllConfig(paths: ConfigPaths): Record<string, Record<string, unknown>> {
+export function readAllConfig(
+  paths: ConfigPaths,
+  opts?: { now?: Date; hasAsset?: (name: string) => boolean },
+): Record<string, Record<string, unknown>> {
   const base = readJsonc(paths.defaultFile);
   if (!base) throw new Error('dsh-pet: 内置默认配置缺失或解析失败（安装损坏）：' + paths.defaultFile);
   const basePets = Array.isArray(base.pets) ? (base.pets as Record<string, unknown>[]) : [];
@@ -82,7 +97,11 @@ export function readAllConfig(paths: ConfigPaths): Record<string, Record<string,
   if (userFile && !mainOverlay) {
     warnOnce('file:' + userFile, '用户主配置解析失败，已按无用户配置处理：' + userFile);
   }
-  out.main = mergeEntry(base, mainOverlay, 'main-config.jsonc', basePets, seenIds);
+  const mergedMain = mergeEntry(base, mainOverlay, 'main-config.jsonc', basePets, seenIds);
+  const hasAsset = opts?.hasAsset ?? defaultAssetChecker(paths);
+  const resolvedMain = resolveEntryActionPacks(mergedMain, { hasAsset, now: opts?.now });
+  mergedMain.animations = resolvedMain.animations;
+  out.main = mergedMain;
 
   // 文件宠物条目：pet/<名>-config.json，一个文件一个条目（key = 文件名前缀 = 素材根）。
   // 基座 = 内置默认，但白名单字段（用户级成本/偏好/环境）取用户层——「全局默认 + 种类可覆盖」。
@@ -96,6 +115,21 @@ export function readAllConfig(paths: ConfigPaths): Record<string, Record<string,
     out[file.prefix] = mergeEntry(filePetBase, parsed, file.prefix + '-config.json', basePets, seenIds);
   }
   return out;
+}
+
+/** 计算 main 条目各动作包的就绪数与激活态，供设置页与 /config/meta 展示。 */
+export function readActionPacksMeta(
+  paths: ConfigPaths,
+  opts?: { now?: Date; hasAsset?: (name: string) => boolean },
+): ActionPackRuntimeMeta[] {
+  const base = readJsonc(paths.defaultFile);
+  if (!base) return [];
+  const userFile = effectiveUserFile(paths);
+  const mainOverlay = userFile ? readJsonc(userFile) : undefined;
+  const basePets = Array.isArray(base.pets) ? (base.pets as Record<string, unknown>[]) : [];
+  const mergedMain = mergeEntry(base, mainOverlay, 'main-config.jsonc', basePets, new Set<string>());
+  const hasAsset = opts?.hasAsset ?? defaultAssetChecker(paths);
+  return resolveEntryActionPacks(mergedMain, { hasAsset, now: opts?.now }).meta;
 }
 
 /** 拍平全部条目的 pets 为单列表（host 消费端用：桌面宠物列表 / 命令 / 当前桌宠解析） */

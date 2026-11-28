@@ -12,6 +12,7 @@ export {
   findPetInstance,
   flattenPetList,
   migrateUserConfig,
+  readActionPacksMeta,
   readAllConfig,
   readPetConfigEntry,
 } from './config/read.ts';

@@ -7,7 +7,7 @@
  * 不校验配置形状（归 ../../config）；依赖由 PetRouteDeps 显式传入，模块内不读全局、不建状态。
  * @module dsh-pet/src/host/routes/config/index
  */
-import { readAllConfig } from '../../config.ts';
+import { readActionPacksMeta, readAllConfig } from '../../config.ts';
 import { type RouteResult } from '../../http.ts';
 import { join } from 'node:path';
 import { PACKAGE_ROOT } from '../../paths.ts';
@@ -49,7 +49,8 @@ function getConfig(deps: PetRouteDeps): RouteResult {
 
 /** 路径与存储清单：只读环境与路径，不做业务判断，因此没有失败实体。 */
 function getMeta(deps: PetRouteDeps): RouteResult {
-  const { log, memesUserRoot, thumbUserRoot, userConfigPath, userRoot, workStatusMeta } = deps;
+  const { configPaths, log, memesUserRoot, thumbUserRoot, userConfigPath, userRoot, workStatusMeta } = deps;
+  const actionPacksMeta = configPaths ? readActionPacksMeta(configPaths) : [];
   return okResult({
     user: userConfigPath,
     default: join(PACKAGE_ROOT, 'assets', 'config.jsonc'),
@@ -70,6 +71,7 @@ function getMeta(deps: PetRouteDeps): RouteResult {
     }),
     // profile 名（拼卸载命令 dsh plugin --profile <名> remove dsh-pet；反推不出时为空串）
     profile: profileNameFrom(PACKAGE_ROOT) ?? '',
+    actionPacksMeta,
     ...(workStatusMeta ? { workStatusMeta: workStatusMeta() } : {}),
   });
 }

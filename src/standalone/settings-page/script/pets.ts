@@ -41,6 +41,26 @@ function pickMemory(raw) {
   };
 }
 
+function pickActionPacks(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out = {};
+  for (const key of Object.keys(raw)) {
+    const item = raw[key];
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    if (typeof item.label !== 'string' || !Array.isArray(item.actions)) continue;
+    out[key] = {
+      label: item.label,
+      weight: Number.isFinite(Number(item.weight)) ? Number(item.weight) : 10,
+      enabled:
+        typeof item.enabled === 'boolean' || item.enabled === 'auto' || item.enabled === 'on' || item.enabled === 'off'
+          ? item.enabled
+          : false,
+      actions: item.actions.filter((a) => typeof a === 'string' && a.length > 0),
+    };
+  }
+  return out;
+}
+
 function pickGlobals(main) {
   const source = main || {};
   const physics = source.physics && typeof source.physics === 'object' ? source.physics : null;
@@ -80,6 +100,7 @@ function pickGlobals(main) {
     chatMemoryRounds: Number.isFinite(Number(source.chatMemoryRounds)) ? Number(source.chatMemoryRounds) : 0,
     chatImageLimit: Number.isFinite(Number(source.chatImageLimit)) ? Number(source.chatImageLimit) : 0,
     animationWeights: pickWeights(source.animationWeights),
+    actionPacks: pickActionPacks(source.actionPacks),
   };
 }
 
@@ -174,6 +195,9 @@ function petsBody() {
     chatMemoryRounds: state.globals.chatMemoryRounds,
     chatImageLimit: state.globals.chatImageLimit,
     animationWeights: state.globals.animationWeights,
+    ...(state.globals.actionPacks && Object.keys(state.globals.actionPacks).length > 0
+      ? { actionPacks: state.globals.actionPacks }
+      : {}),
   });
 }
 

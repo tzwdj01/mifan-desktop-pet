@@ -1747,3 +1747,39 @@ describe('removeRoundsByTs —— 按轮删除（一轮两条共享 ts，成对�
     assert.equal(r.removed, 4);
   });
 });
+
+describe('readAllConfig / saveUserConfig —— actionPacks 全局字段透传与覆盖', () => {
+  test('用户层合法 actionPacks 覆盖默认，非法整段回落默认', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mifan-ap-global-'));
+    try {
+      const defaultFile = join(dir, 'default.jsonc');
+      const userFile = join(dir, 'main-config.jsonc');
+      const basePacks = {
+        seasons: { label: '四季', weight: 14, enabled: true, actions: ['四季-春天扑蝴蝶'] },
+        festival: { label: '时节', weight: 16, enabled: 'auto', actions: ['节日-圣诞红帽'] },
+      };
+      const userPacks = {
+        seasons: { label: '四季', weight: 14, enabled: false, actions: ['四季-春天扑蝴蝶'] },
+        festival: { label: '时节', weight: 16, enabled: 'on', actions: ['节日-圣诞红帽'] },
+      };
+      writeFileSync(
+        defaultFile,
+        JSON.stringify({
+          ...BASE,
+          animations: { ...BASE.animations, events: { ...BASE.animations.events, balance: ['余额A'] } },
+          actionPacks: basePacks,
+        }),
+        'utf8',
+      );
+      writeFileSync(userFile, JSON.stringify({ pets: BASE.pets, actionPacks: userPacks }), 'utf8');
+      const merged = readAllConfig({ defaultFile, userFile, petDir: join(dir, 'pet') });
+      assert.deepEqual(merged.main.actionPacks, userPacks);
+
+      writeFileSync(userFile, JSON.stringify({ pets: BASE.pets, actionPacks: { seasons: 'bad' } }), 'utf8');
+      const fallback = readAllConfig({ defaultFile, userFile, petDir: join(dir, 'pet') });
+      assert.deepEqual(fallback.main.actionPacks, basePacks);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

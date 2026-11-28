@@ -208,6 +208,20 @@ export interface FontConfig {
   followPet: boolean;
 }
 
+/** 节日动作包开关模式：自动（节日前后 3 天） / 始终开启 / 关闭。 */
+export type FestivalPackMode = 'auto' | 'on' | 'off';
+
+/** 单个可开关动作包定义。 */
+export interface ActionPackConfig {
+  label: string;
+  weight: number;
+  enabled: boolean | FestivalPackMode;
+  actions: string[];
+}
+
+/** 动作包映射（包 id → 定义）。 */
+export type ActionPacksConfig = Record<string, ActionPackConfig>;
+
 /** config.jsonc 全集——运行时直接使用。 */
 export interface ClientConfig {
   /** 系统通知总开关：true = 对话完成 / 生成失败 / 输出截断 / 权限申请 / 用户选择时弹出通知；缺失即配置错误 */
@@ -249,4 +263,6 @@ export interface ClientConfig {
   chatModel: ModelSelection;
   /** 事件刷新周期（秒）：事件名 → 间隔；balance = 余额数据刷新与动画触发间隔 */
   eventsRefreshSec: Record<string, number>;
+  /** 可开关动作包配置（四季 / 打工猫 / 情绪 / 时节等）。 */
+  actionPacks?: ActionPacksConfig;
 }
