@@ -19,6 +19,8 @@ const CUSTOM_SERVICE_ID = 'custom';
 
 /** 服务商目录：首帧只放自定义，读到设置后整份替换成后端下发的目录。 */
 let serviceCatalog = [{ id: CUSTOM_SERVICE_ID, label: '自定义', keyName: 'CUSTOM_API_KEY', protocol: 'openai-compatible' }];
+/** ASR 预设服务商目录：同样由后端下发，避免在页面里硬编码外部地址。 */
+let asrPresetCatalog = [{ id: CUSTOM_SERVICE_ID, label: '自定义', protocol: 'transcriptions', baseUrl: '', model: '', note: '' }];
 /** 当前服务商，与下拉、密钥框标题、余额按钮同步。 */
 let currentService = CUSTOM_SERVICE_ID;
 /** 已保存密钥的键名，用于按服务显示「已保存」。 */
@@ -118,14 +120,61 @@ function populateAi(data) {
   byId('deepseekApiKey').value = '';
   byId('deepseekApiKey').disabled = false;
   const asr = data.asr && typeof data.asr === 'object' ? data.asr : {};
+  const asrProto = asr.protocol === 'chat-audio' ? 'chat-audio' : 'transcriptions';
+  if (Array.isArray(data.asrPresets) && data.asrPresets.length) {
+    asrPresetCatalog = data.asrPresets;
+    if (asrPresetSelect) {
+      asrPresetSelect.setOptions(
+        data.asrPresets.map(function (entry) {
+          return { value: entry.id, label: entry.label };
+        }),
+      );
+    }
+  }
   byId('asr-enabled').checked = asr.enabled === true;
+  if (asrProtocolSelect) asrProtocolSelect.setValue(asrProto);
   byId('asr-use-chat').checked = asr.useChatConfig !== false;
   byId('asr-base-url').value = typeof asr.baseUrl === 'string' ? asr.baseUrl : '';
   byId('asr-model').value = typeof asr.model === 'string' && asr.model ? asr.model : 'whisper-1';
+  if (asrPresetSelect) asrPresetSelect.setValue(matchAsrPresetId(byId('asr-base-url').value));
   byId('asr-key-state').textContent = asr.hasKey ? '已保存 · 不回显' : '尚未设置';
   byId('asr-key-actions').hidden = asr.hasKey !== true;
   byId('asr-api-key').value = '';
   byId('asr-api-key').disabled = false;
+}
+
+function trimTrailingSlashes(url) {
+  let out = String(url || '').trim();
+  while (out.endsWith('/')) out = out.slice(0, -1);
+  return out.toLowerCase();
+}
+
+function matchAsrPresetId(baseUrl) {
+  const norm = trimTrailingSlashes(baseUrl);
+  if (!norm) return CUSTOM_SERVICE_ID;
+  for (let i = 0; i < asrPresetCatalog.length; i++) {
+    const entry = asrPresetCatalog[i];
+    if (entry.baseUrl && trimTrailingSlashes(entry.baseUrl) === norm) return entry.id;
+  }
+  return CUSTOM_SERVICE_ID;
+}
+
+function onAsrPresetPicked(id) {
+  let preset = null;
+  for (let i = 0; i < asrPresetCatalog.length; i++) {
+    if (asrPresetCatalog[i].id === id) {
+      preset = asrPresetCatalog[i];
+      break;
+    }
+  }
+  if (!preset) return;
+  if (preset.note) byId('asr-preset-note').textContent = preset.note;
+  if (preset.id !== CUSTOM_SERVICE_ID) {
+    byId('asr-base-url').value = preset.baseUrl || '';
+    byId('asr-model').value = preset.model || '';
+    if (asrProtocolSelect) asrProtocolSelect.setValue(preset.protocol === 'chat-audio' ? 'chat-audio' : 'transcriptions');
+  }
+  if (typeof markDirty === 'function') markDirty(true);
 }
 
 /** 用户换了服务商：回填该家自己的协议/地址/模型，其余状态跟着走。 */
@@ -298,6 +347,7 @@ function wireSave(form, save, status) {
       deepseekApiKey: byId('deepseekApiKey').value,
       asr: {
         enabled: byId('asr-enabled').checked === true,
+        protocol: asrProtocolSelect ? asrProtocolSelect.getValue() : 'transcriptions',
         useChatConfig: byId('asr-use-chat').checked === true,
         baseUrl: byId('asr-base-url').value.trim(),
         model: byId('asr-model').value.trim(),
@@ -351,6 +401,7 @@ function wireAsrActions(status) {
     testResult.className = 'status';
     testResult.textContent = '正在测试语音识别连接，请稍候…';
     const input = {
+      protocol: asrProtocolSelect ? asrProtocolSelect.getValue() : 'transcriptions',
       baseUrl: byId('asr-base-url').value.trim(),
       model: byId('asr-model').value.trim(),
       apiKey: byId('asr-api-key').value.trim(),

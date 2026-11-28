@@ -150,3 +150,74 @@ export function sameEndpoint(left: string, right: string): boolean {
 export function serviceForEndpoint(baseUrl: string): ServiceDef | undefined {
   return BUILTIN_SERVICES.find((def) => sameEndpoint(baseUrl, def.baseUrl));
 }
+
+/** OpenAI 兼容 ASR 的请求协议模式。 */
+export type AsrProtocol = 'transcriptions' | 'chat-audio';
+
+/** 内置 ASR 预设条目（供设置页下拉选单渲染，外部地址仅放后端，绝不硬编码进 chrome.ts）。 */
+export interface AsrPresetDef {
+  readonly id: string;
+  readonly label: string;
+  readonly protocol: AsrProtocol;
+  readonly baseUrl: string;
+  readonly model: string;
+  readonly note: string;
+}
+
+/** 内置语音识别（ASR）预设清单。 */
+export const BUILTIN_ASR_PRESETS: readonly AsrPresetDef[] = [
+  {
+    id: 'custom',
+    label: '自定义',
+    protocol: 'transcriptions',
+    baseUrl: '',
+    model: '',
+    note: '自填兼容 OpenAI /v1/audio/transcriptions 或 /v1/chat/completions (input_audio) 的地址与模型。',
+  },
+  {
+    id: 'mimo-official',
+    label: '小米 MiMo 官方（推荐）',
+    protocol: 'chat-audio',
+    baseUrl: 'https://api.xiaomimimo.com/v1',
+    model: 'mimo-v2.5-asr',
+    note: '小米 MiMo 官方语音转写端点：走 /chat/completions Chat Audio 模式，请填写 MiMo 独立 ASR Key。',
+  },
+  {
+    id: 'mimo-token-plan',
+    label: '小米 MiMo（Token Plan 订阅）',
+    protocol: 'chat-audio',
+    baseUrl: 'https://token-plan-cn.xiaomimimo.com/v1',
+    model: 'mimo-v2.5-asr',
+    note: 'Token Plan 订阅端点同样支持 mimo-v2.5-asr Chat Audio 转写，请填写 Token Plan 专属 API Key。',
+  },
+  {
+    id: 'siliconflow',
+    label: '硅基流动（SiliconFlow）',
+    protocol: 'transcriptions',
+    baseUrl: 'https://api.siliconflow.cn/v1',
+    model: 'FunAudioLLM/SenseVoiceSmall',
+    note: '标准 /audio/transcriptions 接口，免费/低成本中文转写常用（需硅基流动 API Key）。',
+  },
+  {
+    id: 'openai',
+    label: 'OpenAI 官方',
+    protocol: 'transcriptions',
+    baseUrl: 'https://api.openai.com/v1',
+    model: 'whisper-1',
+    note: 'OpenAI 标准 Whisper 转写接口。',
+  },
+  {
+    id: 'groq',
+    label: 'Groq',
+    protocol: 'transcriptions',
+    baseUrl: 'https://api.groq.com/openai/v1',
+    model: 'whisper-large-v3-turbo',
+    note: 'Groq 高速 Whisper 转写端点。',
+  },
+];
+
+/** 按既有地址或模型名推导默认 ASR 协议（仅在老配置缺少 protocol 字段时使用）。 */
+export function inferAsrProtocol(baseUrl: string, model: string): AsrProtocol {
+  if (/xiaomimimo\.com/i.test(baseUrl) || /^mimo-/i.test(model.trim())) return 'chat-audio';
+  return 'transcriptions';
+}

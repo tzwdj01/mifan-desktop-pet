@@ -22,7 +22,19 @@ try {
   );
   process.exit(3);
 }
-const { app, BrowserWindow, ipcMain, screen, shell, protocol, Tray, Menu, nativeImage, powerMonitor } = electronApi;
+const {
+  app,
+  BrowserWindow,
+  ipcMain,
+  screen,
+  shell,
+  protocol,
+  Tray,
+  Menu,
+  nativeImage,
+  powerMonitor,
+  systemPreferences,
+} = electronApi;
 const path = require('node:path');
 const fsPromises = require('node:fs/promises');
 // 点击穿透兜底通道的纯判定（不依赖 Electron 的 forward 鼠标钩子；见文件头）
@@ -425,6 +437,7 @@ app.whenReady().then(() => {
     ipcMain,
     petWindows,
     shell,
+    systemPreferences,
     openTarget: OPEN_TARGET,
     petRoute: PET_ROUTE,
     onQuitApp: requestAppQuit,

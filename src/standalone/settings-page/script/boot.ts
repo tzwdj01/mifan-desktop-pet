@@ -12,6 +12,8 @@ export function bootScript(): string {
   return `
 let protocolSelect = null;
 let serviceSelect = null;
+let asrPresetSelect = null;
+let asrProtocolSelect = null;
 
 function mountProtocolSelect() {
   const host = byId('protocol-host');
@@ -37,6 +39,32 @@ function mountServiceSelect() {
   });
   serviceSelect.root.firstElementChild.setAttribute('aria-labelledby', 'service-label');
   host.append(serviceSelect.root);
+}
+
+function mountAsrSelects() {
+  const presetHost = byId('asr-preset-host');
+  if (presetHost) {
+    asrPresetSelect = createSelect([{ value: 'custom', label: '自定义' }], 'custom', (picked) => {
+      onAsrPresetPicked(picked);
+    });
+    asrPresetSelect.root.firstElementChild.setAttribute('aria-labelledby', 'asr-preset-label');
+    presetHost.append(asrPresetSelect.root);
+  }
+  const protoHost = byId('asr-protocol-host');
+  if (protoHost) {
+    asrProtocolSelect = createSelect(
+      [
+        { value: 'transcriptions', label: '标准转写（/audio/transcriptions）' },
+        { value: 'chat-audio', label: 'Chat Audio（/chat/completions · MiMo 等）' },
+      ],
+      'transcriptions',
+      () => {
+        if (typeof markDirty === 'function') markDirty(true);
+      },
+    );
+    asrProtocolSelect.root.firstElementChild.setAttribute('aria-labelledby', 'asr-protocol-label');
+    protoHost.append(asrProtocolSelect.root);
+  }
 }
 
 function selectTab(name) {
@@ -136,6 +164,7 @@ function boot() {
   // cookie 也没了的时候，各面板自己的请求会失败并显示重新打开设置的提示。
   mountServiceSelect();
   mountProtocolSelect();
+  mountAsrSelects();
   wireAiPanel();
   byId('pet-save').addEventListener('click', savePets);
   window.addEventListener('beforeunload', (event) => {

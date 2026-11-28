@@ -242,11 +242,30 @@ async function setupPage(): Promise<Page> {
           hasKey: !clearing,
           asr: {
             enabled: true,
+            protocol: 'transcriptions',
             useChatConfig: true,
             baseUrl: 'https://asr.example.test/v1',
             model: 'whisper-1',
             hasKey: !clearingAsr,
           },
+          asrPresets: [
+            {
+              id: 'custom',
+              label: '自定义',
+              protocol: 'transcriptions',
+              baseUrl: '',
+              model: '',
+              note: '自定义地址',
+            },
+            {
+              id: 'chat-audio-demo',
+              label: 'Chat Audio 示例',
+              protocol: 'chat-audio',
+              baseUrl: 'https://asr-chat.example.test/v1',
+              model: 'demo-asr',
+              note: '走 chat-audio',
+            },
+          ],
           automaticWhispers: false,
           whisperIntervalSec: 300,
           maxTokens: 1024,
@@ -519,6 +538,7 @@ test('OpenAI 兼容 ASR UI：支持填入对话地址、测试连接、保存与
   const savedAsr = page.lastAiBody().asr as Record<string, unknown>;
   assert.deepEqual(savedAsr, {
     enabled: true,
+    protocol: 'transcriptions',
     useChatConfig: true,
     baseUrl: 'https://chat.example.test/v1',
     model: 'whisper-large-v3',

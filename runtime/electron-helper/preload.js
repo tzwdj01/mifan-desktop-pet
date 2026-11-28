@@ -61,6 +61,10 @@ contextBridge.exposeInMainWorld('petBridge', {
   quitApp() {
     ipcRenderer.send('pet:quit-app');
   },
+  // 检查并在 macOS 上申请麦克风录音权限，返回 { granted, status, message? }。
+  ensureMicPermission() {
+    return ipcRenderer.invoke('pet:ensure-mic-permission');
+  },
   // 托盘「检查更新」触发主宠渲染端执行一次强制检查。
   onCheckUpdate(cb) {
     ipcRenderer.on('pet:tray-check-update', () => cb());

@@ -1957,6 +1957,16 @@ async function startRecording() {
 
 //#endregion
 //#region src/shared/chat/hear-control.ts
+/** 将浏览器/Electron 录音权限或设备异常翻译成可操作中文提示。 */
+function formatMicError(error) {
+	const err = error;
+	const name = typeof err?.name === "string" ? err.name : "";
+	const msg = error instanceof Error ? error.message : String(error ?? "");
+	if (name === "NotAllowedError" || name === "PermissionDeniedError" || /permission/i.test(msg)) return "没有麦克风权限：macOS 请到「系统设置 → 隐私与安全性 → 麦克风」授权，Windows 请在系统隐私设置开启麦克风后重试";
+	if (name === "NotFoundError" || name === "DevicesNotFoundError") return "未检测到可用麦克风，请检查声音输入设备连接";
+	if (name === "NotReadableError" || name === "TrackStartError") return "麦克风正被其他应用占用或无法读取，请稍后重试";
+	return "打不开麦克风：" + msg;
+}
 function createHearControl(opts) {
 	const { micBtn, input, hint, resizeInput, hearUrl } = opts;
 	let hearState = "idle";
@@ -2054,11 +2064,21 @@ function createHearControl(opts) {
 		paint();
 		hint.show("正在打开麦克风…");
 		try {
+			const bridge = window.petBridge;
+			if (bridge && typeof bridge.ensureMicPermission === "function") {
+				const perm = await bridge.ensureMicPermission();
+				if (perm && perm.granted === false) {
+					hearState = "idle";
+					paint();
+					hint.flash(perm.message || "麦克风权限未开启：请前往 macOS「系统设置 → 隐私与安全性 → 麦克风」允许后重试");
+					return;
+				}
+			}
 			recorder = await startRecording();
 		} catch (e) {
 			hearState = "idle";
 			paint();
-			hint.flash("打不开麦克风：" + (e instanceof Error ? e.message : String(e)));
+			hint.flash(formatMicError(e));
 			return;
 		}
 		if (wasReleasedEarly) {

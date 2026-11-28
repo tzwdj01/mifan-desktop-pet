@@ -91,11 +91,12 @@ export interface StandaloneAiService {
   testConnection(input: TestConnectionInput): Promise<TestConnectionResult>;
   /** 发起一次极短静音探测，验证 OpenAI 兼容 ASR 服务地址、密钥与模型。 */
   testAsrConnection(input: {
+    protocol?: 'transcriptions' | 'chat-audio';
     baseUrl?: string;
     model?: string;
     apiKey?: string;
     useChatConfig?: boolean;
-  }): Promise<{ ok: boolean; status?: number; endpoint?: string; message: string }>;
+  }): Promise<{ ok: boolean; status?: number; endpoint?: string; text?: string; message: string }>;
   /** 按协议拉取端点声明可用的模型；失败时 code 稳定、message 可直接展示。 */
   discoverModels(input: ModelDiscoveryInput): Promise<ModelDiscoveryResult>;
   /** 按设置里选中的服务商查询余额；未选择或缺少密钥时返回显式失败，绝不伪造数字。 */
@@ -104,8 +105,15 @@ export interface StandaloneAiService {
   balanceAuth(): { provider: string; apiKey: string };
   /** 单独保存的 DeepSeek 语音密钥；空串表示没单独配。 */
   deepseekKey(): string;
-  /** 解析后的生效 OpenAI 兼容 ASR 配置（必要时回落对话服务地址与密钥）。 */
-  asrConfig(): { enabled: boolean; baseUrl: string; model: string; apiKey: string };
+  /** 解析后的生效 OpenAI 兼容 ASR 配置（仅在 baseUrl 留空且开启沿用时借用对话地址与密钥）。 */
+  asrConfig(): {
+    enabled: boolean;
+    protocol: 'transcriptions' | 'chat-audio';
+    baseUrl: string;
+    model: string;
+    apiKey: string;
+    missingExplicitKey?: boolean;
+  };
   /** 是否满足发起请求的全部条件。 */
   isReady(): boolean;
   /** 终止在途请求并释放服务。 */

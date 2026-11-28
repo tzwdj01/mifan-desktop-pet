@@ -7,7 +7,15 @@
  */
 import { type StandaloneLogger } from '../context.ts';
 import { createAiConfig, type StandaloneAiSettings, type StandaloneAiPublicSettings } from '../ai-config.ts';
-import { BUILTIN_SERVICES, CUSTOM_SERVICE, builtinService, sameEndpoint } from '../services.ts';
+import {
+  BUILTIN_ASR_PRESETS,
+  BUILTIN_SERVICES,
+  CUSTOM_SERVICE,
+  builtinService,
+  inferAsrProtocol,
+  sameEndpoint,
+  type AsrProtocol,
+} from '../services.ts';
 import type {
   AiRuntime,
   AiStore,
@@ -36,8 +44,58 @@ const SERVICE_CATALOG = [
  * @param settings - 脱敏设置。
  * @returns 设置 + 目录；目录是静态数据，不含任何密钥。
  */
-function withCatalog<T extends StandaloneAiPublicSettings>(settings: T): T & { services: typeof SERVICE_CATALOG } {
-  return { ...settings, services: SERVICE_CATALOG };
+function withCatalog<T extends StandaloneAiPublicSettings>(
+  settings: T,
+): T & { services: typeof SERVICE_CATALOG; asrPresets: typeof BUILTIN_ASR_PRESETS } {
+  return { ...settings, services: SERVICE_CATALOG, asrPresets: BUILTIN_ASR_PRESETS };
+}
+
+/** 按规则解析生效的 ASR 地址、协议与密钥：只要显式填了 asr.baseUrl，就绝不借用对话侧 cur.apiKey。 */
+function resolveEffectiveAsr(
+  cur: Readonly<StandaloneAiSettings>,
+  override?: {
+    protocol?: AsrProtocol;
+    baseUrl?: string;
+    model?: string;
+    apiKey?: string;
+    useChatConfig?: boolean;
+  },
+): {
+  enabled: boolean;
+  protocol: AsrProtocol;
+  baseUrl: string;
+  model: string;
+  apiKey: string;
+  missingExplicitKey: boolean;
+} {
+  const useChat = typeof override?.useChatConfig === 'boolean' ? override.useChatConfig : cur.asr.useChatConfig;
+  const savedBase = cur.asr.baseUrl.trim();
+  const explicitBase = typeof override?.baseUrl === 'string' ? override.baseUrl.trim() : savedBase;
+  const borrowChat = explicitBase === '' && useChat;
+  const baseUrl = explicitBase || (borrowChat ? cur.baseUrl.trim() : '');
+  const model = (typeof override?.model === 'string' ? override.model.trim() : cur.asr.model.trim()) || 'whisper-1';
+  const draftKey = typeof override?.apiKey === 'string' ? override.apiKey.trim() : '';
+  const sameSavedAsrTarget = !override?.baseUrl || !savedBase || sameEndpoint(explicitBase, savedBase);
+  const storedAsrKey = sameSavedAsrTarget ? cur.asr.apiKey.trim() : '';
+  // 安全规则：
+  // 1) 只要 explicitBase (asr.baseUrl) 非空，绝不借用对话侧 cur.apiKey；且草稿切去不同域名时也不携带旧 ASR 密钥；
+  // 2) 仅当 explicitBase 留空且开启沿用时，才整体借用对话服务 cur.baseUrl + cur.apiKey（优先已保存同源密钥/对话密钥）。
+  const apiKey = draftKey || (borrowChat ? cur.apiKey.trim() || storedAsrKey : storedAsrKey);
+  const hasExplicitUrl = explicitBase.length > 0;
+  const missingExplicitKey = hasExplicitUrl && apiKey.length === 0;
+  const protocol =
+    override?.protocol ??
+    (typeof override?.baseUrl === 'string' || typeof override?.model === 'string'
+      ? inferAsrProtocol(baseUrl, model)
+      : (cur.asr.protocol ?? inferAsrProtocol(baseUrl, model)));
+  return {
+    enabled: cur.asr.enabled,
+    protocol,
+    baseUrl,
+    model,
+    apiKey,
+    missingExplicitKey,
+  };
 }
 
 /**
@@ -132,26 +190,17 @@ export function createStandaloneAi(
     isReady: () => runtime.ready(),
     balanceAuth: () => ({ provider: store.current().service, apiKey: store.current().apiKey }),
     deepseekKey: () => store.current().deepseekApiKey,
-    asrConfig: () => {
-      const cur = store.current();
-      const useChat = cur.asr.useChatConfig;
-      return {
-        enabled: cur.asr.enabled,
-        baseUrl: cur.asr.baseUrl.trim() || (useChat ? cur.baseUrl.trim() : ''),
-        model: cur.asr.model.trim() || 'whisper-1',
-        apiKey: cur.asr.apiKey.trim() || (useChat ? cur.apiKey.trim() : ''),
-      };
-    },
+    asrConfig: () => resolveEffectiveAsr(store.current()),
     testAsrConnection: (input) => {
       if (runtime.disposed) return Promise.resolve({ ok: false, message: '服务已关闭' });
-      const cur = store.current();
-      const useChat = typeof input.useChatConfig === 'boolean' ? input.useChatConfig : cur.asr.useChatConfig;
-      const draftBase = typeof input.baseUrl === 'string' ? input.baseUrl.trim() : cur.asr.baseUrl.trim();
-      const draftKey = typeof input.apiKey === 'string' ? input.apiKey.trim() : '';
+      const effective = resolveEffectiveAsr(store.current(), input);
       return testOpenAiAsrConnection({
-        baseUrl: draftBase || (useChat ? cur.baseUrl.trim() : ''),
-        model: (typeof input.model === 'string' ? input.model.trim() : cur.asr.model.trim()) || 'whisper-1',
-        apiKey: draftKey || cur.asr.apiKey.trim() || (useChat ? cur.apiKey.trim() : ''),
+        protocol: effective.protocol,
+        baseUrl: effective.baseUrl,
+        model: effective.model,
+        apiKey: effective.apiKey,
+        log: logger,
+        fetchImpl: dependencies.fetch,
       });
     },
     testConnection: (input) =>

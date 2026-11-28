@@ -120,6 +120,10 @@ export function testAsrHandler(
       const raw =
         body !== null && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, unknown>) : {};
       const input = {
+        protocol:
+          raw.protocol === 'chat-audio' || raw.protocol === 'transcriptions'
+            ? (raw.protocol as 'chat-audio' | 'transcriptions')
+            : undefined,
         baseUrl: typeof raw.baseUrl === 'string' ? raw.baseUrl : undefined,
         model: typeof raw.model === 'string' ? raw.model : undefined,
         apiKey: typeof raw.apiKey === 'string' ? raw.apiKey : undefined,

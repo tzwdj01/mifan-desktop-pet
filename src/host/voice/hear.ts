@@ -119,6 +119,7 @@ async function withDeadline<T>(
 export function createHearService(options: {
   configuredProvider?: () => string | undefined;
   timeoutMs?: number;
+  log?: { info?(m: string): void; warn?(m: string): void };
 }): HearService {
   return {
     list: listSpeechCatalog,
@@ -135,17 +136,30 @@ export function createHearService(options: {
       }
 
       // 实现最清楚自己需要多久：它声明了就用它的，服务级只是缺省与测试注入
+      const startedAt = Date.now();
+      options.log?.info?.(`[dsh-pet] hear:start provider=${providerId} audioBytes=${parsed.value.audio.byteLength}`);
       const timeoutMs = provider.timeoutMs ?? options.timeoutMs ?? DEFAULT_SPEECH_TIMEOUT_MS;
       const run = await withDeadline(signal, timeoutMs, (inner) =>
         provider.transcribe({ audio: parsed.value.audio, signal: inner }),
       );
+      const elapsedMs = Date.now() - startedAt;
       if (!run.ok) {
-        return { ok: false, reason: run.unavailable ? 'unsupported' : 'generate-error', message: run.message };
+        const reason = run.unavailable ? 'unsupported' : 'generate-error';
+        options.log?.warn?.(
+          `[dsh-pet] hear:failed provider=${providerId} audioBytes=${parsed.value.audio.byteLength} elapsedMs=${elapsedMs} reason=${reason}`,
+        );
+        return { ok: false, reason, message: run.message };
       }
       // 实现返回值不可信：不是字符串就当失败，避免把对象塞进 text 字段发出去
       if (typeof run.value !== 'string') {
+        options.log?.warn?.(
+          `[dsh-pet] hear:failed provider=${providerId} audioBytes=${parsed.value.audio.byteLength} elapsedMs=${elapsedMs} reason=invalid-transcript`,
+        );
         return { ok: false, reason: 'generate-error', message: 'invalid transcript from provider' };
       }
+      options.log?.info?.(
+        `[dsh-pet] hear:done provider=${providerId} audioBytes=${parsed.value.audio.byteLength} elapsedMs=${elapsedMs} textLen=${run.value.length}`,
+      );
       return { ok: true, text: run.value };
     },
   };

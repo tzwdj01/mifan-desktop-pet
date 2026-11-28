@@ -435,3 +435,97 @@ test('testConnection checks parameters and reports success or friendly error', a
     },
   );
 });
+
+test('asrConfig 与 testAsrConnection：asr.baseUrl 非空时绝不借用对话侧 cur.apiKey，留空且开启沿用时才整体借用', async () => {
+  const seenCalls: Array<{ url: string; auth?: string }> = [];
+  await fixture(
+    async (ai) => {
+      await ai.saveSettings({
+        service: 'deepseek-official',
+        keys: { DEEPSEEK_API_KEY: 'chat-ds-secret' },
+        profiles: {
+          'deepseek-official': {
+            protocol: 'openai-compatible',
+            baseUrl: 'https://api.deepseek.com',
+            model: 'deepseek-chat',
+          },
+        },
+        asr: {
+          enabled: true,
+          useChatConfig: true,
+          protocol: 'chat-audio',
+          baseUrl: 'https://api.xiaomimimo.com/v1',
+          model: 'mimo-v2.5-asr',
+          apiKey: '',
+        },
+      });
+      const isolated = ai.asrConfig();
+      assert.equal(isolated.baseUrl, 'https://api.xiaomimimo.com/v1');
+      assert.equal(isolated.protocol, 'chat-audio');
+      // 关键断言：asr.baseUrl 非空时绝不借用对话 Key！
+      assert.equal(isolated.apiKey, '');
+      assert.equal(isolated.missingExplicitKey, true);
+
+      const draftTest = await ai.testAsrConnection({
+        baseUrl: 'https://api.xiaomimimo.com/v1',
+        model: 'mimo-v2.5-asr',
+        protocol: 'chat-audio',
+        useChatConfig: true,
+      });
+      assert.equal(draftTest.ok, false);
+      assert.match(draftTest.message, /独立 API Key/);
+      assert.equal(seenCalls.length, 0);
+
+      // 即使已为 MiMo 保存过 asr.apiKey，在草稿切换到不同域名且未填新 Key 时也不得把 MiMo 密钥发往新域名
+      await ai.saveSettings({ asr: { apiKey: 'mimo-only-secret' } });
+      const crossDraft = await ai.testAsrConnection({
+        baseUrl: 'https://other-asr.example.test/v1',
+        model: 'whisper-1',
+        protocol: 'transcriptions',
+        useChatConfig: true,
+      });
+      assert.equal(crossDraft.ok, false);
+      assert.match(crossDraft.message, /独立 API Key/);
+      assert.equal(seenCalls.length, 0);
+
+      // 而清空 baseUrl 并启用 useChatConfig 时应借用当前对话服务 cur.apiKey 而非旧域名的 cur.asr.apiKey
+      const borrowTest = await ai.testAsrConnection({
+        baseUrl: '',
+        model: 'whisper-1',
+        protocol: 'transcriptions',
+        useChatConfig: true,
+      });
+      assert.equal(borrowTest.ok, false);
+      assert.match(borrowTest.message, /DeepSeek 官方目前不提供语音识别/);
+      assert.deepEqual(seenCalls, [
+        { url: 'https://api.deepseek.com/v1/audio/transcriptions', auth: 'Bearer chat-ds-secret' },
+      ]);
+
+      // 当 asr.baseUrl 留空且 useChatConfig=true 时，整体借用对话服务的 baseUrl + apiKey
+      await ai.saveSettings({
+        asr: {
+          enabled: true,
+          useChatConfig: true,
+          protocol: 'transcriptions',
+          baseUrl: '',
+          model: 'whisper-1',
+        },
+      });
+      const borrowed = ai.asrConfig();
+      assert.equal(borrowed.baseUrl, 'https://api.deepseek.com');
+      assert.equal(borrowed.apiKey, 'chat-ds-secret');
+      assert.equal(borrowed.missingExplicitKey, false);
+
+      // 验证 getSettings 下发后端 asrPresets（含 MiMo 预设）
+      const settingsView = ai.getSettings() as { asrPresets?: Array<{ id: string; protocol: string }> };
+      assert.ok(
+        Array.isArray(settingsView.asrPresets) && settingsView.asrPresets.some((p) => p.id === 'mimo-official'),
+      );
+    },
+    async (input, init) => {
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      seenCalls.push({ url: String(input), auth: headers.authorization ?? headers.Authorization });
+      return new Response('Not Found', { status: 404 });
+    },
+  );
+});

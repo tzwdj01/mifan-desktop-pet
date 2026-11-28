@@ -30,7 +30,14 @@ export interface StandaloneModelService {
    */
   deepseekKey(): string;
   /** 独立版 OpenAI 兼容 ASR 的生效配置（可选，旧替身可不实现）。 */
-  asrConfig?(): { enabled: boolean; baseUrl: string; model: string; apiKey: string };
+  asrConfig?(): {
+    enabled: boolean;
+    protocol?: 'transcriptions' | 'chat-audio';
+    baseUrl: string;
+    model: string;
+    apiKey: string;
+    missingExplicitKey?: boolean;
+  };
   dispose(): void;
 }
 

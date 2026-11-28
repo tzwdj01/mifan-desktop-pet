@@ -253,6 +253,7 @@ test('旧配置文件缺后加字段：铺默认值后仍可读，不因 strict 
     });
     assert.deepEqual(store.publicSettings().asr, {
       enabled: false,
+      protocol: 'transcriptions',
       useChatConfig: true,
       baseUrl: '',
       model: 'whisper-1',
@@ -279,16 +280,27 @@ test('OpenAI 兼容 ASR 配置：独立保存、密钥脱敏、清空与旧文�
     });
     assert.deepEqual(saved.asr, {
       enabled: true,
+      protocol: 'transcriptions',
       useChatConfig: false,
       baseUrl: 'https://asr.example.com/v1',
       model: 'whisper-large-v3',
       hasKey: true,
     });
     assert.equal(store.current().asr.apiKey, 'asr-secret-key');
+    // 切换为 chat-audio 协议模式并持久化
+    const chatAudioSaved = await store.save({
+      asr: {
+        protocol: 'chat-audio',
+        baseUrl: 'https://api.xiaomimimo.com/v1',
+        model: 'mimo-v2.5-asr',
+      },
+    });
+    assert.equal(chatAudioSaved.asr.protocol, 'chat-audio');
     // 留空保存不覆盖已有 ASR Key
     const kept = await store.save({ asr: { apiKey: '', model: 'sensevoice-small' } });
     assert.equal(kept.asr.hasKey, true);
     assert.equal(kept.asr.model, 'sensevoice-small');
+    assert.equal(kept.asr.protocol, 'chat-audio');
     assert.equal(store.current().asr.apiKey, 'asr-secret-key');
     // 清空 ASR Key 不影响对话密钥
     await store.save({ keys: { CUSTOM_API_KEY: 'chat-secret' } });
@@ -301,6 +313,47 @@ test('OpenAI 兼容 ASR 配置：独立保存、密钥脱敏、清空与旧文�
       () => validateSettings({ clearAsrKey: true, asr: { apiKey: 'conflict' } }, DEFAULT_AI_SETTINGS),
       /Invalid standalone AI settings/,
     );
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('旧版 standalone-ai.json 中 MiMo ASR 无 protocol 字段时自动推导为 chat-audio', () => {
+  const home = mkdtempSync(join(tmpdir(), 'pet-ai-asr-legacy-'));
+  try {
+    mkdirSync(join(home, 'dsh-pet'), { recursive: true });
+    writeFileSync(
+      join(home, 'dsh-pet', 'standalone-ai.json'),
+      JSON.stringify({
+        service: 'custom',
+        keys: {
+          DEEPSEEK_API_KEY: '',
+          OPENCODE_GO_API_KEY: '',
+          COMMANDCODE_API_KEY: '',
+          CUSTOM_API_KEY: 'chat-secret',
+        },
+        profiles: {
+          custom: { protocol: 'openai-compatible', baseUrl: 'https://example.test/v1', model: 'm' },
+          'deepseek-official': { protocol: 'openai-compatible', baseUrl: 'https://api.deepseek.com', model: '' },
+          'opencode-go': {
+            protocol: 'openai-compatible',
+            baseUrl: 'https://opencode.ai/inference/go/openai/v1',
+            model: '',
+          },
+          commandcode: { protocol: 'openai-compatible', baseUrl: 'https://api.commandcode.ai/provider/v1', model: '' },
+        },
+        asr: {
+          enabled: true,
+          useChatConfig: true,
+          baseUrl: 'https://api.xiaomimimo.com/v1',
+          model: 'mimo-v2.5-asr',
+          apiKey: 'mimo-asr-secret',
+        },
+      }),
+    );
+    const store = createAiConfig(home);
+    assert.equal(store.current().asr.protocol, 'chat-audio');
+    assert.equal(store.publicSettings().asr.protocol, 'chat-audio');
   } finally {
     rmSync(home, { recursive: true, force: true });
   }

@@ -12,10 +12,12 @@ import { readAiSettings, writeAiSettings } from './ai-storage.ts';
 import {
   BUILTIN_SERVICES,
   CUSTOM_SERVICE,
+  inferAsrProtocol,
   KEY_NAMES,
   sameEndpoint,
   serviceKeyName,
   type AiProtocol,
+  type AsrProtocol,
   type KeyName,
   type ServiceId,
 } from './services.ts';
@@ -39,19 +41,22 @@ export type ProfileMap = Record<ServiceId, ServiceProfile>;
 export interface StoredAsrSettings {
   /** 是否启用 OpenAI 兼容 ASR。 */
   enabled: boolean;
-  /** 当 ASR 地址或密钥留空时，是否回落使用上方对话模型配置。 */
+  /** 请求协议模式：`transcriptions`（标准 /audio/transcriptions）或 `chat-audio`（/chat/completions input_audio）。 */
+  protocol: AsrProtocol;
+  /** 当 ASR 地址留空时，是否整体借用上方对话模型地址与密钥。 */
   useChatConfig: boolean;
   /** ASR 服务地址（通常以 /v1 结尾）。 */
   baseUrl: string;
   /** 转写模型名（默认 whisper-1）。 */
   model: string;
-  /** ASR 专用 API Key；留空按 useChatConfig 决定是否借用对话密钥。 */
+  /** ASR 专用 API Key；填写了独立 baseUrl 时绝不借用对话密钥。 */
   apiKey: string;
 }
 
 /** 对外可见的 ASR 配置视图：密钥只以状态表示，绝不含明文。 */
 export interface StandaloneAsrPublicSettings {
   enabled: boolean;
+  protocol: AsrProtocol;
   useChatConfig: boolean;
   baseUrl: string;
   model: string;
@@ -138,6 +143,7 @@ function builtinProfiles(): ProfileMap {
 
 const DEFAULT_ASR: Readonly<StoredAsrSettings> = Object.freeze({
   enabled: false,
+  protocol: 'transcriptions',
   useChatConfig: true,
   baseUrl: '',
   model: 'whisper-1',
@@ -237,6 +243,7 @@ const profilesSchema = z
 const asrStoredSchema = z
   .object({
     enabled: z.boolean(),
+    protocol: z.enum(['transcriptions', 'chat-audio']).default('transcriptions'),
     useChatConfig: z.boolean(),
     baseUrl: z.string().max(2048).refine(safeEndpoint),
     model: z
@@ -247,7 +254,20 @@ const asrStoredSchema = z
   })
   .strict();
 
-const asrPatchSchema = asrStoredSchema.partial().strict();
+const asrPatchSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    protocol: z.enum(['transcriptions', 'chat-audio']).optional(),
+    useChatConfig: z.boolean().optional(),
+    baseUrl: z.string().max(2048).refine(safeEndpoint).optional(),
+    model: z
+      .string()
+      .max(200)
+      .refine((s) => !containsControlChar(s) && s === s.trim())
+      .optional(),
+    apiKey: secret.optional(),
+  })
+  .strict();
 
 /** 落盘内容的完整校验。 */
 const persistedSchema = z
@@ -370,11 +390,16 @@ export function validateSettings(input: unknown, previous: Readonly<StandaloneAi
 
     const deepseekApiKey = clearDeepseekKey ? '' : values.deepseekApiKey || previous.deepseekApiKey;
     const prevAsr = previous.asr ?? DEFAULT_ASR;
+    const nextAsrBase = asrPatch?.baseUrl ?? prevAsr.baseUrl;
+    const nextAsrModel = asrPatch?.model ?? prevAsr.model;
+    const resolvedProtocol: AsrProtocol =
+      asrPatch?.protocol ?? prevAsr.protocol ?? inferAsrProtocol(nextAsrBase, nextAsrModel);
     const asr: StoredAsrSettings = {
       enabled: asrPatch?.enabled ?? prevAsr.enabled,
+      protocol: resolvedProtocol,
       useChatConfig: asrPatch?.useChatConfig ?? prevAsr.useChatConfig,
-      baseUrl: asrPatch?.baseUrl ?? prevAsr.baseUrl,
-      model: asrPatch?.model ?? prevAsr.model,
+      baseUrl: nextAsrBase,
+      model: nextAsrModel,
       apiKey: clearAsrKey ? '' : asrPatch?.apiKey || prevAsr.apiKey,
     };
 
@@ -422,6 +447,7 @@ function redact(settings: Readonly<StandaloneAiSettings>): StandaloneAiPublicSet
     hasDeepseekKey: deepseekApiKey.length > 0,
     asr: {
       enabled: asr.enabled,
+      protocol: asr.protocol,
       useChatConfig: asr.useChatConfig,
       baseUrl: asr.baseUrl,
       model: asr.model,
@@ -455,6 +481,12 @@ export function createAiConfig(home: string): AiConfigStore {
     if (loaded !== undefined) {
       const migrated = migrateLegacySettings(loaded);
       const migratedAsr = isRecord(migrated) && isRecord(migrated.asr) ? migrated.asr : {};
+      const loadedAsrBase = typeof migratedAsr.baseUrl === 'string' ? migratedAsr.baseUrl : '';
+      const loadedAsrModel = typeof migratedAsr.model === 'string' ? migratedAsr.model : '';
+      const loadedAsrProtocol =
+        migratedAsr.protocol === 'transcriptions' || migratedAsr.protocol === 'chat-audio'
+          ? migratedAsr.protocol
+          : inferAsrProtocol(loadedAsrBase, loadedAsrModel);
       settings = Object.freeze(
         validateSettings(
           persistedSchema.parse({
@@ -462,7 +494,7 @@ export function createAiConfig(home: string): AiConfigStore {
             keys: { ...EMPTY_KEYS },
             profiles: builtinProfiles(),
             ...(isRecord(migrated) ? migrated : {}),
-            asr: { ...DEFAULT_ASR, ...migratedAsr },
+            asr: { ...DEFAULT_ASR, ...migratedAsr, protocol: loadedAsrProtocol },
           }),
           DEFAULT_AI_SETTINGS,
         ),

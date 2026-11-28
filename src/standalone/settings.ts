@@ -23,11 +23,12 @@ export interface StandaloneSettingsService {
   }): Promise<{ ok: boolean; message: string; reply?: string }>;
   /** 可选：验证语音识别（ASR）连接是否可用。 */
   testAsrConnection?(input: {
+    protocol?: 'transcriptions' | 'chat-audio';
     baseUrl?: string;
     model?: string;
     apiKey?: string;
     useChatConfig?: boolean;
-  }): Promise<{ ok: boolean; status?: number; endpoint?: string; message: string }>;
+  }): Promise<{ ok: boolean; status?: number; endpoint?: string; text?: string; message: string }>;
   /** 可选：拉取端点声明可用的模型。 */
   discoverModels?(input: ModelDiscoveryInput): Promise<ModelDiscoveryResult>;
   /** 可选：按已保存的服务商与密钥查询余额。 */
@@ -78,6 +79,7 @@ const settingsSchema = z
     asr: z
       .object({
         enabled: z.boolean().optional(),
+        protocol: z.enum(['transcriptions', 'chat-audio']).optional(),
         useChatConfig: z.boolean().optional(),
         baseUrl: endpoint.optional(),
         model: z.string().max(200).optional(),
@@ -108,6 +110,7 @@ const publicNames = [
   'model',
   'profiles',
   'services',
+  'asrPresets',
   'savedKeys',
   'automaticWhispers',
   'whisperIntervalSec',

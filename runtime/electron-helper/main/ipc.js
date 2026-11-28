@@ -17,7 +17,7 @@ const { decideWindowIgnore } = require('../pointer-target.js');
  * @param deps.openTarget - 菜单首项的去向：desktop 唤起桌面应用；其余形态交给默认浏览器打开已鉴权地址。
  * @param deps.petRoute - 宠物路由前缀。
  */
-function registerIpc({ ipcMain, petWindows, shell, openTarget, petRoute, onQuitApp }) {
+function registerIpc({ ipcMain, petWindows, shell, systemPreferences, openTarget, petRoute, onQuitApp }) {
   // 宠物窗口跟随：renderer 逐帧上报窗口内容区位置/尺寸
   ipcMain.on('pet:set-bounds', (event, bounds) => {
     const win = BrowserWindow.fromWebContents(event.sender);
@@ -182,6 +182,40 @@ function registerIpc({ ipcMain, petWindows, shell, openTarget, petRoute, onQuitA
   // 独立模式「退出米饭」：走与托盘 / ⌘Q 同一套优雅退出链路。
   ipcMain.on('pet:quit-app', () => {
     if (typeof onQuitApp === 'function') onQuitApp();
+  });
+
+  // macOS 麦克风权限检查与首次申请：返回清晰状态和系统设置指引，避免录音静默失败。
+  ipcMain.handle('pet:ensure-mic-permission', async () => {
+    if (
+      process.platform !== 'darwin' ||
+      !systemPreferences ||
+      typeof systemPreferences.getMediaAccessStatus !== 'function'
+    ) {
+      return { granted: true, status: 'granted' };
+    }
+    try {
+      const status = systemPreferences.getMediaAccessStatus('microphone');
+      if (status === 'granted') return { granted: true, status };
+      if (status === 'not-determined' && typeof systemPreferences.askForMediaAccess === 'function') {
+        const granted = await systemPreferences.askForMediaAccess('microphone');
+        return {
+          granted: !!granted,
+          status: granted ? 'granted' : 'denied',
+          ...(granted ? {} : { message: '请在 macOS「系统设置 → 隐私与安全性 → 麦克风」勾选允许米饭桌宠后重试' }),
+        };
+      }
+      return {
+        granted: false,
+        status,
+        message: '麦克风权限未开启（' + status + '）：请前往 macOS「系统设置 → 隐私与安全性 → 麦克风」允许访问后重试',
+      };
+    } catch (error) {
+      return {
+        granted: false,
+        status: 'error',
+        message: '检查麦克风权限失败：' + (error && error.message ? error.message : String(error)),
+      };
+    }
   });
 
   // 只叫窗口、不改去向：被别的窗口挡住时把主窗口提到前台。

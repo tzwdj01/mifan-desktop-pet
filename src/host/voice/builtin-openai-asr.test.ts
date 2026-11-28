@@ -5,10 +5,12 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import {
+  buildOpenAiChatCompletionsUrl,
   buildOpenAiTranscriptionsUrl,
   createOpenAiAsrProvider,
   createSilentWavProbe,
   ensureOpenAiAsrProvider,
+  loadSpeechTestProbeAudio,
   OPENAI_ASR_PROVIDER_ID,
   testOpenAiAsrConnection,
 } from './builtin-openai-asr.ts';
@@ -191,4 +193,109 @@ test('ensure 注册幂等且探测 WAV 合法并覆盖连通测试结果', async
   } finally {
     authStub.restore();
   }
+});
+
+test('chat-audio 协议：发送纯 input_audio JSON 且自动识别语音探针并打脱敏日志', async () => {
+  assert.equal(
+    buildOpenAiChatCompletionsUrl('https://api.xiaomimimo.com/v1'),
+    'https://api.xiaomimimo.com/v1/chat/completions',
+  );
+  const probe = loadSpeechTestProbeAudio();
+  assert.equal(String.fromCharCode(...probe.slice(0, 4)), 'RIFF');
+  assert.ok(probe.byteLength > 4000, 'asr-probe.wav 应为包含语音的非空真实 WAV');
+
+  const logs: string[] = [];
+  const stub = stubFetch(
+    () =>
+      new Response(
+        JSON.stringify({
+          choices: [{ message: { content: '  你好，米饭。  ', role: 'assistant' } }],
+        }),
+        { status: 200 },
+      ),
+  );
+  try {
+    const provider = createOpenAiAsrProvider({
+      log: { info: (m) => logs.push(m), warn: (m) => logs.push(m) },
+      resolveConfig: () => ({
+        enabled: true,
+        protocol: 'chat-audio',
+        baseUrl: 'https://api.xiaomimimo.com/v1',
+        model: 'mimo-v2.5-asr',
+        apiKey: 'top-secret-mimo-key',
+      }),
+    });
+    const text = await provider.transcribe({ audio: probe });
+    assert.equal(text, '你好，米饭。');
+    const call = stub.calls[0];
+    assert.equal(call?.url, 'https://api.xiaomimimo.com/v1/chat/completions');
+    const reqJson = JSON.parse(String(call?.init.body)) as {
+      model: string;
+      messages: Array<{
+        role: string;
+        content: Array<{ type: string; input_audio?: { data: string; format: string } }>;
+      }>;
+    };
+    assert.equal(reqJson.model, 'mimo-v2.5-asr');
+    assert.equal(reqJson.messages.length, 1);
+    assert.equal(reqJson.messages[0]?.role, 'user');
+    // 关键约束：绝不能夹带 text 分段（MiMo 网关会对 text part 报 400）
+    assert.equal(reqJson.messages[0]?.content.length, 1);
+    assert.equal(reqJson.messages[0]?.content[0]?.type, 'input_audio');
+    assert.equal(reqJson.messages[0]?.content[0]?.input_audio?.format, 'wav');
+    // 日志绝不泄露 API Key
+    assert.ok(logs.some((l) => l.includes('protocol=chat-audio') && l.includes('status=200')));
+    assert.equal(logs.join('\n').includes('top-secret-mimo-key'), false);
+
+    const testRes = await testOpenAiAsrConnection({
+      protocol: 'chat-audio',
+      baseUrl: 'https://api.xiaomimimo.com/v1',
+      model: 'mimo-v2.5-asr',
+      apiKey: 'top-secret-mimo-key',
+    });
+    assert.equal(testRes.ok, true);
+    assert.match(testRes.message, /你好，米饭。/);
+  } finally {
+    stub.restore();
+  }
+});
+
+test('诊断引导：DeepSeek 404 / MiMo 错用 transcriptions 均给出可操作提示，填写独立地址时无 Key 不借用', async () => {
+  const dsStub = stubFetch(() => new Response('Not Found', { status: 404 }));
+  try {
+    const dsRes = await testOpenAiAsrConnection({
+      protocol: 'transcriptions',
+      baseUrl: 'https://api.deepseek.com/v1',
+      model: 'whisper-1',
+      apiKey: 'ds-key',
+    });
+    assert.equal(dsRes.ok, false);
+    assert.match(dsRes.message, /DeepSeek 官方目前不提供语音识别/);
+  } finally {
+    dsStub.restore();
+  }
+
+  const mimoWrongProto = stubFetch(() => new Response('Not Found', { status: 404 }));
+  try {
+    const res = await testOpenAiAsrConnection({
+      protocol: 'transcriptions',
+      baseUrl: 'https://api.xiaomimimo.com/v1',
+      model: 'mimo-v2.5-asr',
+      apiKey: 'mimo-key',
+    });
+    assert.equal(res.ok, false);
+    assert.match(res.message, /Chat Audio/);
+  } finally {
+    mimoWrongProto.restore();
+  }
+
+  // 非本地 HTTPS 端点缺少独立 Key 时明确阻止并返回原因，不发空头请求
+  const blockedRes = await testOpenAiAsrConnection({
+    protocol: 'chat-audio',
+    baseUrl: 'https://api.xiaomimimo.com/v1',
+    model: 'mimo-v2.5-asr',
+    apiKey: '',
+  });
+  assert.equal(blockedRes.ok, false);
+  assert.match(blockedRes.message, /独立 API Key/);
 });
