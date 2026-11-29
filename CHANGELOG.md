@@ -21,11 +21,11 @@ All notable changes to **米饭桌宠（Mifan Desktop Pet）** are documented in
 - **Codex 多根目录监听与联动遥测（Phase D）**：
   - `codex-watch` 支持 `CODEX_HOME/sessions`、`~/.codex/sessions` 与 `DSH_PET_CODEX_SESSIONS_DIRS` 多根目录去重监听与启动后新建目录自动接管，输出 `[codex-watch]` / `[work-status]` 结构化生命周期与状态迁移日志。
   - 新增只读遥测接口 `GET /dsh-pet-7340/work-status/meta` 并在 `GET /dsh-pet-7340/config/meta` 中汇总 `workStatusMeta`；设置页 **「AI 编程工作状态联动」** 卡片实时展示监听根目录状态、追踪文件数、最近事件时间与来源（`watcher` vs `hook`）。
-- **可开关动作包、节日时间窗与专属工作状态动画（Phase E & F）**：
+- **可开关动作包、节日时间窗与全量 74 套专属动作动画（Phase E & F）**：
   - 新增 `actionPacks` 配置（`seasons` 四季 / `work` 打工猫 / `mood` 情绪 / `festival` 时节），按磁盘就绪素材动态注入闲置随机、碎碎念、右键菜单动作树与对话动作联动，未就绪素材自动安全跳过。
   - 时节包支持 `'auto' | 'on' | 'off'`，`'auto'` 模式围绕 **春节 / 中秋 / 万圣夜 / 圣诞节 / 跨年** 前后 3 天自动开启；设置页新增 **「扩展动作包与时节联动」** 卡片展示就绪数与命中节日。
-  - 6 档 `workStatus` 升级为「专属动作就绪即优先使用、缺失回落默认动作」，并已实装 `#42 工作-歪头思考.webm`（`thinking`）与 `#43 工作-狂敲键盘.webm`（`working`），使内置透明动画达到 **43** 套；支持当「仰睡」三段全齐时自动加入第 2 套睡姿。
-  - 配套在开发素材库 `mifan-pet/` 新增 `#57–#74` 提示词、`flow-queue.json`（`#42–#74`）、`prompts/pending-copyable-prompts.md` 与 `scripts/watch_inbox.py`（自动抠像、护眼空洞/蓝边/闭环 QA 质检与入库）。
+  - 6 档 `workStatus` 专属动作已全套实装（**6/6**）：`工作-歪头思考`（`thinking`）、`工作-狂敲键盘`（`working`）、`工作-整理爪印`（`result`）、`工作-揣手等审批`（`waiting`）、`工作-撒花庆祝`（`success`）、`工作-炸毛冒汗`（`error`）；第 2 套睡姿 **「仰睡」** 三段（`仰睡-开始`、`仰睡-循环`、`仰睡-起来`）与 **四季（6/6）、打工猫（6/6）、情绪（6/6）、时节（6/6）** 四套动作包共计 **24 支** 已全部内置就绪，内置透明 VP9 动画扩充至 **74** 套（基础 41 套 + 新增 33 套）。
+  - 配套在开发素材库 `mifan-pet/` 新增 `#57–#74` 提示词、`flow-queue.json`（`#42–#74` 全部已处理）、`tools-genai/generate_omni_batch.mjs`（官方 Gemini API `gemini-omni-1.2-flash` 720p/8s 批量生成）、`scripts/_fast_floodfill.c`（C 加速零偏差泛洪抠像）与 `scripts/watch_inbox.py`（自动抠像、护眼空洞/蓝边/闭环 QA 质检与入库）。
 
 ## [1.1.0] - 2026-11-28
 
