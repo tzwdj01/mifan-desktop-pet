@@ -2,7 +2,7 @@
 
 All notable changes to **米饭桌宠（Mifan Desktop Pet）** are documented in this file.
 
-## [1.2.0] - Unreleased
+## [1.2.0] - 2026-11-30
 
 ### Added
 

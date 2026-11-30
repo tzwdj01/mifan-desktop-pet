@@ -1,7 +1,7 @@
 {
   "name": "mifan-desktop-pet",
-  "version": "1.1.0",
-  "description": "「米饭（Mifan）」银渐层虎斑小胖猫桌面宠物（macOS / Windows 双端独立应用），内含 41 套原创猫猫动画、12 张米饭专属表情包、吃白饭小游戏、Codex/ccswitch 编程状态联动、应用内更新检查与独立 AI 语音。",
+  "version": "1.2.0",
+  "description": "「米饭（Mifan）」银渐层虎斑小胖猫桌面宠物（macOS / Windows 双端独立应用），内含 74 套原创猫猫动画、12 张米饭专属表情包、吃白饭小游戏、Codex/ccswitch 编程状态联动、应用内更新检查与独立 AI 语音。",
   "icon": "assets/logo.png",
   "keywords": [
     "mifan",
