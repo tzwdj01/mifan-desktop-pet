@@ -116,7 +116,6 @@ export function createHostSetup(ctx: HostSetupContext): HostSetup {
   if (!reusedLog) {
     ctx.effect(
       () => () => {
-        void log.flush();
         log.dispose();
       },
       'dsh-pet: log file',

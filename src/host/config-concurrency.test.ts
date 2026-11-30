@@ -88,7 +88,7 @@ after(async () => {
   else process.env.DSH_HOME = previousHome;
   if (previousInProcess === undefined) delete process.env.DSH_PET_IN_PROCESS;
   else process.env.DSH_PET_IN_PROCESS = previousInProcess;
-  if (dir) rmSync(dir, { recursive: true, force: true });
+  if (dir) rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
 });
 
 async function request(path: string, method = 'GET', body?: unknown) {

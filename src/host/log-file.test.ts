@@ -171,6 +171,19 @@ describe('createFileLogger', () => {
     assert.match(text, /x-dsh-pet-token: \*\*\*/);
     assert.ok(!text.includes('abcdefghijklmnopqrstuvwx'));
   });
+
+  test('dispose 后在途异步 flush 不得重建已删除目录', async () => {
+    const subDir = join(dir, 'dispose-race');
+    const file = join(subDir, 'nested', 'race.log');
+    const logger = createFileLogger({ file, flushThreshold: 64, flushIntervalMs: 60_000 });
+    logger.info('before-dispose');
+    void logger.flush();
+    logger.dispose();
+    assert.match(readFileSync(file, 'utf8'), /\[info\] before-dispose/);
+    rmSync(subDir, { recursive: true, force: true });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    assert.equal(existsSync(subDir), false, 'dispose 后残余 flush 不得重建已删目录');
+  });
 });
 
 /**

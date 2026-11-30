@@ -11,7 +11,7 @@
  * @module dsh-pet/src/host/log-file
  */
 import { appendFileSync, mkdirSync } from 'node:fs';
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
 /** 日志级别（与 DSH 的 `ctx.logger` 四档一致）。 */
@@ -131,12 +131,6 @@ export function createFileLogger(options: FileLoggerOptions): FileLogger {
   let activeChunk = '';
   let flushing: Promise<void> | null = null;
   let disposed = false;
-  /** 目录只建一次（首次 flush 时）；失败后不再重试，日志静默降级 */
-  let dirReady: Promise<void> | null = null;
-  const ensureDir = (): Promise<void> =>
-    (dirReady ??= mkdir(dirname(file), { recursive: true })
-      .then(() => undefined)
-      .catch(() => undefined));
 
   /** 取走当前缓冲（含溢出提示）；取出后 pending 为空，文本改由调用方保管。 */
   const takePending = (): string => {
@@ -198,15 +192,22 @@ export function createFileLogger(options: FileLoggerOptions): FileLogger {
         await flushing;
         continue;
       }
-      if (pending.length === 0) return;
+      if (disposed || pending.length === 0) return;
       activeChunk = takePending();
       flushing = (async () => {
-        await ensureDir();
+        if (disposed) return;
+        try {
+          mkdirSync(dirname(file), { recursive: true });
+        } catch {
+          /* 建目录失败随后写入也会失败，一并静默 */
+        }
+        if (disposed) return;
         commit();
+        if (disposed) return;
         try {
           // 大小检查放在 flush 之后、每次 flush 至多一次 stat：这是「不每条碰盘」的关键
           const info = await stat(file);
-          if (info.size > maxBytes) {
+          if (!disposed && info.size > maxBytes) {
             const content = await readFile(file);
             // 读取期间若已 dispose，补写的日志不在快照里，用旧内容覆盖会把它抹掉
             if (!disposed) await writeFile(file, tailForTrim(content, keepBytes));

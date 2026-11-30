@@ -41,7 +41,7 @@ after(async () => {
   await server?.close();
   if (previousHome === undefined) delete process.env.DSH_HOME;
   else process.env.DSH_HOME = previousHome;
-  rmSync(home, { recursive: true, force: true });
+  rmSync(home, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
 });
 
 async function put(body: string, query = '') {
