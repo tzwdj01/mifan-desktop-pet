@@ -2,6 +2,13 @@
 
 All notable changes to **米饭桌宠（Mifan Desktop Pet）** are documented in this file.
 
+## [1.2.3] - 2026-12-01
+
+### Fixed
+
+- **修复配图/动作模板稀释系统联网提示导致跳过搜索的问题**：
+  - 修复对话请求在用户消息末尾拼入 `[配图]` / `[动作]` 指令后稀释 `system` 联网提示、导致 `deepseek-flash` 在股票/新闻问答中跳过 `deepseek_web_search` 的问题；在启用 DeepSeek 联网搜索的当轮末尾 `user` 消息追加 `[系统联网核查]` 提醒（不写入记忆文件，纯闲聊不误触发，HTTP 400 自动回落原消息）。
+
 ## [1.2.2] - 2026-12-01
 
 ### Fixed
