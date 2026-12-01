@@ -231,6 +231,15 @@ export function resolveEntryActionPacks(
   animations.categories = baseCategories;
   animations.events = events;
 
+  if (isPlainObject(baseAnims.moves) && Array.isArray(baseAnims.moves.roam)) {
+    animations.moves = {
+      ...baseAnims.moves,
+      roam: (baseAnims.moves.roam as unknown[]).filter(
+        (item) => isPlainObject(item) && typeof item.name === 'string' && opts.hasAsset(item.name),
+      ),
+    };
+  }
+
   if (Array.isArray(baseAnims.sleep)) {
     const sleep = [...baseAnims.sleep];
     const sleepReady =

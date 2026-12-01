@@ -45,6 +45,7 @@ PetSprite.prototype.onWorkTick = function onWorkTick(snapshot, tick) {
     this.workText = null;
     this.workSessionId = null;
     this.renderBubble();
+    this.ensureRoamScheduled(1200);
     return;
   }
   const pool = this.animations.events?.workStatus;
@@ -80,6 +81,8 @@ PetSprite.prototype.onWorkTick = function onWorkTick(snapshot, tick) {
       : undefined;
   this.workText = (snapshot && snapshot.task) || configuredText || null;
   const terminal = state === 'success' || state === 'error';
+  if (terminal) this.ensureRoamScheduled(1200);
+  else this.clearRoamTimer();
   // 气泡点亮/收起只在状态变化时动作：同状态后续 tick 不重新点亮已自动收起的终态气泡，否则会被反复弹回。
   if (stateChanged) {
     this.workOn = true;
@@ -594,6 +597,7 @@ async function applyConfigRefresh() {
     config = cfg;
     S.setVoiceConfig(cfg.voiceName, cfg.voiceVolume);
     document.documentElement.style.setProperty('--dsh-pet-font-family', S.fontStackOf(cfg.font.family));
+    for (const s of sprites) s.applyRoamConfig(cfg.roam);
     if (updateScheduler) {
       updateScheduler.reconfigure({
         enabled: cfg.updateCheckEnabled,

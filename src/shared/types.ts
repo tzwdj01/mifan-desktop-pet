@@ -19,16 +19,49 @@ export interface Rect {
 /** 显示位置：决定宠物在浏览器半侧与桌面中的可见性。 */
 export type PetDisplay = 'web' | 'desktop' | 'both' | 'none';
 
+/** 屏幕自由漫游模式：全屏乱走 / 绕边巡游 / 仅底边散步。 */
+export type RoamMode = 'full' | 'edges' | 'bottom';
+
+/** 屏幕自由漫游活跃度：佛系慢走 / 正常溜达 / 撒欢乱跑。 */
+export type RoamPace = 'slow' | 'normal' | 'lively';
+
+/** config.jsonc 的 roam 段：屏幕自由漫游配置（全局默认，支持设置页与右键菜单实时调整）。 */
+export interface RoamConfig {
+  /** 是否启用屏幕自由漫游（默认 true）。 */
+  enabled: boolean;
+  /** 漫游范围模式：full = 全屏自由乱走，edges = 绕边巡游，bottom = 仅底边散步。 */
+  mode: RoamMode;
+  /** 活跃度与行走节奏：slow = 佛系慢走，normal = 正常溜达，lively = 撒欢乱跑。 */
+  pace: RoamPace;
+  /** 害羞躲鼠标：false（默认）= 鼠标悬停时停下方便点击；true = 鼠标靠近时短暂躲开（带冷却）。 */
+  avoidCursor: boolean;
+}
+
 /** 移动动作：动作名 + 可选覆盖参数（未写字段取 moves.default）。 */
 export interface MoveSpec {
   name: string;
   params?: Record<string, number>;
 }
 
+/** 漫游专用循环步态参数：将动画真实脚步速率、原生朝向与无缝循环属性绑在一起，消除滑步与方向错乱。 */
+export interface RoamGait {
+  name: string;
+  speedPxPerSec: number;
+  seamlessLoop?: boolean;
+  nativeFacing?: 'left' | 'right';
+  paces?: RoamPace[];
+  weight?: number;
+  minDist?: number;
+  maxDist?: number;
+  leadSec?: number;
+  tailSec?: number;
+}
+
 /** 移动池。 */
 export interface MovesConfig {
   default: Record<string, number>;
   actions: MoveSpec[];
+  roam?: RoamGait[];
 }
 
 /** 随机动作分类（带文字、镜像会颠倒，facing=right 时跳过）。 */
@@ -124,6 +157,8 @@ export interface Pet {
   physics?: PhysicsParams;
   /** 全局默认：是否锁定在当前屏幕——抛掷与自主漫游都只在当前所在那块屏内活动 */
   confineToScreen?: boolean;
+  /** 全局默认：屏幕自由漫游设置 */
+  roam?: RoamConfig;
   /** 条目级：睡觉期间被手动打扰时弹的拒绝台词（非空字符串数组，随机挑一句）。 */
   sleepRefuseTexts?: string[];
   /** 条目级：入睡时弹的台词（播「开始」时随机挑一句）。 */

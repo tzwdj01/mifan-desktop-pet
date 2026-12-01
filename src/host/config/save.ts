@@ -11,7 +11,7 @@ import { dirname } from 'node:path';
 import { CORNER_SET, isValidPetId, PET_DISPLAY_SET, UPDATE_CHECK_INTERVAL_SET } from './constants.ts';
 import { isValidSizePercent } from '../../shared/pet-size.ts';
 import type { ConfigPaths } from './constants.ts';
-import { fontValid, modelSelectionValid, physicsValid, topFieldValid } from './validate.ts';
+import { fontValid, modelSelectionValid, physicsValid, roamValid, topFieldValid } from './validate.ts';
 import { actionPacksValid, normalizeActionPacks } from '../action-packs.ts';
 import type { MemoryConfig } from '../../shared/memory.ts';
 
@@ -107,6 +107,8 @@ export function saveUserConfig(
   if (cae !== undefined && typeof cae !== 'boolean') return null;
   const cts = o.confineToScreen;
   if (cts !== undefined && typeof cts !== 'boolean') return null;
+  const rm = o.roam;
+  if (rm !== undefined && !roamValid(rm)) return null;
   // 语音播报开关与音色（全局）：与上面几个布尔同语义；音色只验 `provider/音色` 形态，
   // 校验直接复用读取侧的 topFieldValid，读写同一份规则。
   const ve = o.voiceEnabled;
@@ -202,6 +204,12 @@ export function saveUserConfig(
       },
     };
   };
+  const cleanRoam = (v: Record<string, unknown>): Record<string, unknown> => ({
+    enabled: v.enabled,
+    mode: v.mode,
+    pace: v.pace,
+    avoidCursor: v.avoidCursor,
+  });
   // 白名单可编辑字段：pets 来自请求体，其余（四个全局开关 / physics / 两个模型 /
   // 对话历史条数）同样只在请求体真的传了时才写（未传则走下面的透传保留，不凭空造值）
   const outConfig: { pets: unknown[]; [key: string]: unknown } = { pets: out };
@@ -212,6 +220,7 @@ export function saveUserConfig(
   if (cie !== undefined) outConfig.chatImageEnabled = cie;
   if (cae !== undefined) outConfig.chatAnimationEnabled = cae;
   if (cts !== undefined) outConfig.confineToScreen = cts;
+  if (rm !== undefined) outConfig.roam = cleanRoam(rm as Record<string, unknown>);
   if (ve !== undefined) outConfig.voiceEnabled = ve;
   if (vn !== undefined) outConfig.voiceName = vn;
   if (vv !== undefined) outConfig.voiceVolume = vv;
@@ -246,6 +255,7 @@ export function saveUserConfig(
   if (cie !== undefined) bodyOwned.add('chatImageEnabled');
   if (cae !== undefined) bodyOwned.add('chatAnimationEnabled');
   if (cts !== undefined) bodyOwned.add('confineToScreen');
+  if (rm !== undefined) bodyOwned.add('roam');
   if (ve !== undefined) bodyOwned.add('voiceEnabled');
   if (vn !== undefined) bodyOwned.add('voiceName');
   if (vv !== undefined) bodyOwned.add('voiceVolume');

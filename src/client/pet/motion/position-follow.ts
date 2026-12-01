@@ -43,6 +43,8 @@ export interface PositionFollow {
   apply: (rx: number, ry: number, mode: PositionMode, duration: number) => void;
   /** 放弃进行中的跟随（走位或新的接管会用到）。 */
   stop: () => void;
+  /** 是否正在跟随。 */
+  isActive: () => boolean;
 }
 
 /**
@@ -140,5 +142,5 @@ export function createPositionFollow(deps: PositionFollowDeps): PositionFollow {
     frame = requestAnimationFrame(step);
   };
 
-  return { apply, stop };
+  return { apply, isActive: () => frame !== null, stop };
 }

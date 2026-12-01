@@ -79,6 +79,7 @@ export function createCardAnimation(rt: CardAnimationRuntime) {
           live.current.squash.start(el);
         }
         if (live.current.walk.hasPending()) live.current.walk.start(el);
+        if (live.current.roam.hasPending()) live.current.roam.start(el);
       },
       onEnded: (cue) => live.current.flow?.applyEndedCue(cue),
       isDragging: () => live.current.drag.isActive(),

@@ -6,7 +6,8 @@
  * @module dsh-pet/src/shared/menu/tree
  */
 import { DISPLAY_HOTKEY_HINTS, DISPLAY_ORDER } from '../display-hotkey.ts';
-import { type Animations, type Category, type PetDisplay } from '../types.ts';
+import { ROAM_MODES } from '../roam.ts';
+import { type Animations, type Category, type PetDisplay, type RoamConfig, type RoamMode } from '../types.ts';
 import type { MenuBranch, MenuLeaf, MenuMoreItem, MenuNode } from './types.ts';
 
 /** 睡着时仍然放行的菜单动作：维护类、「叫醒它」本身，以及第三方菜单项。
@@ -17,6 +18,8 @@ const SLEEP_ALLOWED_ACTIONS: readonly string[] = [
   'wake',
   'home',
   'set-display',
+  'roam-toggle',
+  'roam-mode',
   'reload',
   'check-update',
   'quit-app',
@@ -47,6 +50,26 @@ export const displayMenuBranch = (): MenuBranch => ({
     display,
     hint: DISPLAY_HOTKEY_HINTS[index],
   })),
+});
+
+/** 漫游范围模式的菜单文案；键取自 {@link ROAM_MODES}。 */
+export const ROAM_MODE_LABELS: Readonly<Record<RoamMode, string>> = {
+  full: '全屏自由乱走',
+  edges: '绕边巡游',
+  bottom: '仅底边散步',
+};
+
+/** 「自由乱走」快捷子菜单：运行态开关与模式切换，两端共用同一份结构与文案。 */
+export const roamMenuBranch = (roam: RoamConfig): MenuBranch => ({
+  label: roam.enabled ? '自由乱走（开）' : '自由乱走（停）',
+  children: [
+    { label: roam.enabled ? '停下别乱跑' : '开始乱走', action: 'roam-toggle' },
+    ...ROAM_MODES.map((mode): MenuLeaf => ({
+      label: (roam.enabled && roam.mode === mode ? '✓ ' : '') + ROAM_MODE_LABELS[mode],
+      action: 'roam-mode',
+      roamMode: mode,
+    })),
+  ],
 });
 
 /** 第三方菜单项统一收在这个一级菜单下（宿主自己的菜单项不进这里）。 */

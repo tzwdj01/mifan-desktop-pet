@@ -7,7 +7,7 @@
  */
 import { FONT_SIZE_MAX, FONT_SIZE_MIN } from '../../shared/fonts.ts';
 import { VOICE_ID_PATTERN } from '../voice/types.ts';
-import { FONT_FAMILY_SET, UPDATE_CHECK_INTERVAL_SET } from './constants.ts';
+import { FONT_FAMILY_SET, ROAM_MODE_SET, ROAM_PACE_SET, UPDATE_CHECK_INTERVAL_SET } from './constants.ts';
 import { actionPacksValid } from '../action-packs.ts';
 
 /** 内置玩法动画的槽位数：`animations.baifan` 必须恰好这么多个（顺序是玩法契约，见 shared/types 的 Animations）。 */
@@ -15,6 +15,39 @@ const ACTIVITY_SLOTS = 5;
 
 /** 天气城市覆盖的最大长度：再长不可能是个地名。 */
 const ENVIRONMENT_CITY_MAX_LENGTH = 32;
+
+/** moves.roam 漫游步态列表校验（可选字段；存在时逐项校验名称、速度、朝向与节奏档位）。 */
+function movesRoamValid(value: unknown): boolean {
+  if (!Array.isArray(value)) return false;
+  for (const item of value) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
+    const g = item as Record<string, unknown>;
+    if (typeof g.name !== 'string' || g.name.trim().length === 0) return false;
+    if (typeof g.speedPxPerSec !== 'number' || !Number.isFinite(g.speedPxPerSec) || g.speedPxPerSec <= 0) return false;
+    if (g.seamlessLoop !== undefined && typeof g.seamlessLoop !== 'boolean') return false;
+    if (g.nativeFacing !== undefined && g.nativeFacing !== 'left' && g.nativeFacing !== 'right') return false;
+    if (g.paces !== undefined) {
+      if (!Array.isArray(g.paces) || g.paces.length === 0) return false;
+      for (const p of g.paces) {
+        if (typeof p !== 'string' || !ROAM_PACE_SET.has(p)) return false;
+      }
+    }
+    for (const posKey of ['weight', 'minDist', 'maxDist'] as const) {
+      if (g[posKey] !== undefined && (typeof g[posKey] !== 'number' || !Number.isFinite(g[posKey]) || g[posKey] <= 0)) {
+        return false;
+      }
+    }
+    for (const nonNegKey of ['leadSec', 'tailSec'] as const) {
+      if (
+        g[nonNegKey] !== undefined &&
+        (typeof g[nonNegKey] !== 'number' || !Number.isFinite(g[nonNegKey]) || g[nonNegKey] < 0)
+      ) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
 
 /** animations 段完整性校验（与旧 assertAnimationsHost 同一套规则；不 throw，非法返回 false） */
 function animationsValid(a: unknown): boolean {
@@ -33,6 +66,8 @@ function animationsValid(a: unknown): boolean {
   ) {
     return false;
   }
+  const rawRoam = (moves as Record<string, unknown>).roam;
+  if (rawRoam !== undefined && !movesRoamValid(rawRoam)) return false;
   if (!Array.isArray(anims.categories)) return false;
   const ev = anims.events;
   if (!ev || typeof ev !== 'object' || Array.isArray(ev)) return false;
@@ -167,6 +202,16 @@ export function modelSelectionValid(value: unknown): boolean {
   return (m.provider.trim() === '') === (m.model.trim() === '');
 }
 
+/** roam 段校验：enabled / avoidCursor 为布尔，mode ∈ ROAM_MODE_SET，pace ∈ ROAM_PACE_SET。 */
+export function roamValid(value: unknown): boolean {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const r = value as Record<string, unknown>;
+  if (typeof r.enabled !== 'boolean') return false;
+  if (typeof r.mode !== 'string' || !ROAM_MODE_SET.has(r.mode)) return false;
+  if (typeof r.pace !== 'string' || !ROAM_PACE_SET.has(r.pace)) return false;
+  return typeof r.avoidCursor === 'boolean';
+}
+
 /** workStatusTexts 段校验：二维数组——外层每项都是非空字符串数组（档位文案，每档可多句随机）；空数组不可用 */
 function workStatusTextsValid(value: unknown): boolean {
   if (!Array.isArray(value) || value.length === 0) return false;
@@ -238,6 +283,8 @@ export function topFieldValid(key: string, value: unknown): boolean {
       return typeof value === 'boolean';
     case 'confineToScreen':
       return typeof value === 'boolean';
+    case 'roam':
+      return roamValid(value);
     case 'trayEnabled':
       // 桌面模式系统托盘开关（main 条目顶层；helper 读它决定建不建托盘图标）
       return typeof value === 'boolean';

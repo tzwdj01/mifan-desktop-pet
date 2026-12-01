@@ -9,6 +9,7 @@ import type { CardStateApi } from './state.ts';
 import type { OwnAnimation } from '../animation/animation.ts';
 import type { BubbleSlots } from './bubble-slots.ts';
 import type { PositionFollow } from '../motion/position-follow.ts';
+import type { Roam } from '../motion/roam.ts';
 import type { Animations } from '../../../shared/types.ts';
 import type { RuntimePet } from '../types.ts';
 
@@ -40,6 +41,8 @@ export interface CardHub {
   applyThrow(angleDeg: number, power: number): void;
   /** 试发起一次自主走位：占用中返回 true，无法移动返回 false，成功返回动作名。 */
   tryWalk(): boolean | string;
+  /** 2D 屏幕自由漫游驱动。 */
+  roam: Roam;
   /** 依据名点播。 */
   playByName: PlayByName;
   /** 说一句。 */

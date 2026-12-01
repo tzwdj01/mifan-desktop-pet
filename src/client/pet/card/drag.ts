@@ -110,7 +110,9 @@ export function createCardDrag(rt: CardDragRuntime) {
           }
           motion.setBox(reached);
           setCustomPos(boxToRatio(reached, viewport, half));
+          motion.roam.ensureScheduled();
         },
+        resumeRoam: () => motion.roam.ensureScheduled(),
       };
     };
 

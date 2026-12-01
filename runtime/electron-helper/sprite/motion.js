@@ -48,6 +48,8 @@ Object.assign(PetSprite.prototype, {
     }
     // 位置指令的弹簧也是自主移动：停走路时一并停掉，否则两套运动系统会同时改窗口位置。
     this.stopPosFollow();
+    // 2D 屏幕漫游运动同样在此收口，但不清除 roamTimer，以免随机动作结束反复重置等待。
+    this.stopRoamMotion();
   },
 
   // 拖拽抛掷物理（弹簧跟手 + 甩抛 + 重力反弹）
@@ -174,6 +176,7 @@ Object.assign(PetSprite.prototype, {
         this.throwState = null;
         this.customPos = { rx: (this.pos.x + this.halfW) / VIEW.w, ry: (this.pos.y + this.halfH) / VIEW.h };
         window.__dshPetDebug.lastDragRelease = { x: this.pos.x, y: this.pos.y };
+        this.ensureRoamScheduled();
         return;
       }
       this.throwRef = requestAnimationFrame(step);

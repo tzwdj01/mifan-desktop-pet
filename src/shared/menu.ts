@@ -9,12 +9,14 @@ export type { ContextMenuMount, MenuBranch, MenuLeaf, MenuMoreItem, MenuNode } f
 export type { MemeGroups, MemeGroupSource } from './menu/memes.ts';
 export {
   MORE_MENU_LABEL,
+  ROAM_MODE_LABELS,
   buildMenuTree,
   buildMoreBranch,
   displayMenuBranch,
   isNoMirrorAnimation,
   isSleepAllowedAction,
   readMenuItems,
+  roamMenuBranch,
 } from './menu/tree.ts';
 export { buildMemeBranch, groupMemes, memeThumbUrl } from './menu/memes.ts';
 export { MENU_CSS } from './menu/css.ts';

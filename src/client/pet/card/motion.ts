@@ -8,12 +8,14 @@ import { createFlight, type Flight, type FlightMetrics } from '../motion/flight.
 import { createHaptics, type Haptics } from '../haptics.ts';
 import { canReadMotionSensors, shakeImpulse, subscribeShake, subscribeTilt, tiltGravity } from '../device-tilt.ts';
 import { createPositionFollow, type PositionFollow } from '../motion/position-follow.ts';
+import { createRoam, type Roam } from '../motion/roam.ts';
 import { createSquashDriver, type SquashDriver } from '../motion/squash.ts';
 import { createWalk, type Walk } from '../motion/walk.ts';
 import { landingSquash, throwVelocity } from '../../../shared/physics.ts';
+import type { WorkStatusSnapshot } from '../../../shared/work-status.ts';
 import type { CardLive } from './live.ts';
 import type { CardStateApi } from './state.ts';
-import type { MovesConfig } from '../../../shared/types.ts';
+import type { MovesConfig, RoamConfig } from '../../../shared/types.ts';
 import type { PetCollisionSlot } from '../../../shared/physics.ts';
 import type { RuntimePet } from '../types.ts';
 import type * as ReactNS from 'react';
@@ -40,6 +42,12 @@ export interface CardMotionInput {
   metrics: FlightMetrics;
   /** 该宠物的走位池。 */
   moves: MovesConfig;
+  /** 屏幕自由漫游配置快照。 */
+  roamConfig?: RoamConfig;
+  /** 是否固定在原地。 */
+  fixedEnabled: boolean;
+  /** 当前工作状态 ref（用于漫游时判暂停）。 */
+  workStatusRef: ReactNS.MutableRefObject<WorkStatusSnapshot | null>;
   /** 本宠物 id：碰撞槽键与飞行排除自己都用它。 */
   petId: string;
   /** 宠物根节点。 */
@@ -70,6 +78,8 @@ export interface CardMotion {
   applyThrow: (angleDeg: number, power: number) => void;
   /** 自主走位。 */
   walk: Walk;
+  /** 2D 屏幕自由漫游。 */
+  roam: Roam;
   /** 抛掷飞行。 */
   flight: Flight;
   /** 位置跟随。 */
@@ -88,7 +98,22 @@ export function createCardMotion(rt: CardMotionRuntime) {
   const { useEffect, useRef } = rt;
 
   return function useCardMotion(input: CardMotionInput): CardMotion {
-    const { arena, card, cfgRef, live, metrics, moves, petId, root, setAnim, setOnce, setCustomPos } = input;
+    const {
+      arena,
+      card,
+      cfgRef,
+      fixedEnabled,
+      live,
+      metrics,
+      moves,
+      petId,
+      roamConfig,
+      root,
+      setAnim,
+      setOnce,
+      setCustomPos,
+      workStatusRef,
+    } = input;
 
     /** 当帧走位参数：走位驱动长期持有，每渲染就地更新，避免把尺寸与动画池闭包进旧实例。 */
     const motionRef = useRef<FlightMetrics>(metrics);
@@ -141,9 +166,74 @@ export function createCardMotion(rt: CardMotionRuntime) {
     });
     const walk = walkRef.current;
 
+    const roamRef = useRef<Roam | null>(null);
+    roamRef.current ??= createRoam({
+      root,
+      center: () => ({ x: currentCenterX(), y: currentCenterY() }),
+      metrics: () => motionRef.current,
+      animations: () => cfgRef.current.animations,
+      facing: () => card.facingRef.current,
+      setFacing: (next) => {
+        card.actions.setFacing(next);
+        card.facingRef.current = next;
+      },
+      viewport: () => ({ width: window.innerWidth, height: window.innerHeight }),
+      isBlocked: () => {
+        const cfg = cfgRef.current;
+        if (cfg.fixedEnabled) return true;
+        if (live.current.drag?.isActive() ?? false) return true;
+        if (flightRef.current?.isFlying() ?? false) return true;
+        if (posFollowRef.current?.isActive() ?? false) return true;
+        if (live.current.ownAnim?.isFrozen() ?? false) return true;
+        if (live.current.flow?.sleeping() ?? false) return true;
+        if (live.current.isOverlayOpen?.() ?? false) return true;
+        if ((root()?.querySelector('.dsh-pet-todo') ?? null) !== null) return true;
+        const ws = workStatusRef.current?.state;
+        return Boolean(cfg.workStatusEnabled && ws && ws !== 'success' && ws !== 'error');
+      },
+      currentAnim: () => card.animRef.current,
+      frontVideo: () => live.current.ownAnim?.frontVideo() ?? null,
+      initialRoam: roamConfig,
+      play: (name, once) => {
+        setOnce(once);
+        setAnim(name);
+        card.actions.bumpSeq();
+      },
+      setBox: (box) => {
+        boxRef.current = box;
+      },
+      commit: setCustomPos,
+      commitLive: (center) => {
+        card.customPosRef.current = center;
+      },
+    });
+    const roam = roamRef.current;
+
+    useEffect(() => {
+      roam.applyConfig(roamConfig);
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- roam 是稳定引用，只在配置变化时热同步
+    }, [roamConfig]);
+
+    useEffect(() => {
+      if (fixedEnabled) {
+        roam.clearTimer();
+        roam.stopMotion();
+      } else {
+        roam.ensureScheduled();
+      }
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- 只响应固定位置开关变化
+    }, [fixedEnabled]);
+
+    useEffect(() => {
+      roam.startLoop();
+      return () => roam.dispose();
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- 挂载启动 2D 漫游，卸载时统一释放
+    }, []);
+
     /** 停止自主走位与位置跟随。 */
     const stopMove = (): void => {
       walkRef.current?.stop();
+      roamRef.current?.stopMotion();
       // 位置跟随的弹簧也是自主移动，停走路时必须一并停掉，否则两套运动同时改 DOM 位置。
       posFollowRef.current?.stop();
     };
@@ -167,7 +257,10 @@ export function createCardMotion(rt: CardMotionRuntime) {
       commitLive: (center) => {
         card.customPosRef.current = center;
       },
-      commitFinal: setCustomPos,
+      commitFinal: (center) => {
+        setCustomPos(center);
+        roam.ensureScheduled();
+      },
       onLanding: (impactVy) => {
         // 落地 Q 弹压的是新首帧：等前台视频就位后再压。
         const frontEl = live.current.ownAnim.frontVideo();
@@ -277,6 +370,7 @@ export function createCardMotion(rt: CardMotionRuntime) {
       takeOver: () => {
         flightRef.current?.stop();
         walkRef.current?.stop();
+        roamRef.current?.stopMotion();
         posFollowRef.current?.stop();
       },
     });
@@ -320,6 +414,7 @@ export function createCardMotion(rt: CardMotionRuntime) {
     const center = (): { x: number; y: number } => ({ x: currentCenterX(), y: currentCenterY() });
 
     live.current.walk = walk;
+    live.current.roam = roam;
     live.current.flight = flight;
     live.current.posFollow = posFollow;
     live.current.squash = squash;
@@ -333,6 +428,7 @@ export function createCardMotion(rt: CardMotionRuntime) {
       flight,
       metrics: () => motionRef.current,
       posFollow,
+      roam,
       setBox: (box) => {
         boxRef.current = box;
       },

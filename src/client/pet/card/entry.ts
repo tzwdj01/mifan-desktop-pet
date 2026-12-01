@@ -26,6 +26,7 @@ import {
   displayMenuBranch,
   memeThumbUrl,
   mountContextMenu,
+  roamMenuBranch,
   type MenuNode,
 } from '../../../shared/menu.ts';
 import { ROUTE_PATH } from '../../../shared/constants.ts';
@@ -157,8 +158,11 @@ export function createCardEntry(rt: CardEntryRuntime) {
         },
         onClose: () => {
           chatRef.current = null;
+          motion.roam.ensureScheduled();
         },
       });
+      motion.roam.clearTimer();
+      motion.roam.stopMotion();
     };
 
     /** 打开对话（菜单、悬停 L、拖拽都走这条）；带图时直接进入待发送状态。 */
@@ -175,7 +179,11 @@ export function createCardEntry(rt: CardEntryRuntime) {
     };
 
     /** 打开待办面板：面板占气泡槽，重复点击是幂等的。 */
-    const openTodo = (): void => showTodo();
+    const openTodo = (): void => {
+      motion.roam.clearTimer();
+      motion.roam.stopMotion();
+      showTodo();
+    };
 
     /** 「按住说话」按下：弹窗没开就先开一个，再让它开录；已开着就直接在它上面开录。 */
     const startChatHear = (): void => {
@@ -227,6 +235,8 @@ export function createCardEntry(rt: CardEntryRuntime) {
 
     // 悬停标记：快捷键与拖拽都只在"鼠标停在这只宠物上"时生效，避免和页面其它交互抢事件。
     const hoverRef = useRef(false);
+    const motionRef = useRef(motion);
+    motionRef.current = motion;
     // 挂载时注册一次监听，但始终调用最新的 openChat 闭包（它读 ref，不能捕获旧值）。
     const openChatRef = useRef<(image?: File) => void>(openChat);
     openChatRef.current = openChat;
@@ -322,17 +332,26 @@ export function createCardEntry(rt: CardEntryRuntime) {
         toggleTodoRef.current();
       };
       const onKeyUp = (e: KeyboardEvent): void => hearHold.onKeyUp(e);
+      const onDocMouseMove = (e: MouseEvent): void => {
+        const rc = motionRef.current.roam.getConfig();
+        if (rc.avoidCursor && rc.enabled && !cfgRef.current.fixedEnabled) {
+          motionRef.current.roam.onPointerMove(e.clientX, e.clientY);
+        }
+      };
       document.addEventListener('keydown', onKeyDown, true);
       document.addEventListener('keyup', onKeyUp, true);
+      document.addEventListener('mousemove', onDocMouseMove, { passive: true });
       return () => {
         offChat();
         document.removeEventListener('keydown', onKeyDown, true);
         document.removeEventListener('keyup', onKeyUp, true);
+        document.removeEventListener('mousemove', onDocMouseMove);
       };
-    }, []);
+    }, [cfgRef]);
     // 菜单的动作面里含「对话」一条，回调注册一次即可：弹窗句柄在闭包里。
     live.current.placeTip = placeTip;
     live.current.tipOn = () => card.state.tipOn;
+    live.current.isOverlayOpen = () => Boolean(menuRef.current || chatRef.current);
 
     /** 打开右键菜单。 */
     const handleContextMenu = (e: ReactNS.MouseEvent<HTMLDivElement>): void => {
@@ -365,6 +384,7 @@ export function createCardEntry(rt: CardEntryRuntime) {
       const tail: MenuNode[] = [
         // 显示位置子菜单与桌面端同一份；改成不含 web 的值后本宠物会从页面消失。
         displayMenuBranch(),
+        roamMenuBranch(motion.roam.getConfig()),
         { label: '回到初始位置', action: 'home' },
       ];
       const tree: MenuNode[] = [
@@ -378,6 +398,7 @@ export function createCardEntry(rt: CardEntryRuntime) {
       e.stopPropagation(); // 不触碰 DSH 页面的菜单与右键处理。
       if (drag.isActive() || drag.justDragged()) return;
       motion.flight.stop(); // 菜单弹出前停住飞行中的宠物。
+      motion.roam.clearTimer();
       motion.stopMove(); // 菜单悬停期间宠物不漫游。
       if (menuRef.current) menuRef.current.close();
       menuRef.current = mountContextMenu({
@@ -388,6 +409,7 @@ export function createCardEntry(rt: CardEntryRuntime) {
         // 菜单被点外或 Esc 关闭时置空句柄，避免残留引用。
         onClose: () => {
           if (menuRef.current) menuRef.current = null;
+          motion.roam.ensureScheduled();
         },
       });
     };
@@ -398,10 +420,12 @@ export function createCardEntry(rt: CardEntryRuntime) {
         hoverRef.current = true;
         placeTip(e.clientX, e.clientY); // 先摆位再显示，否则会先在兜底坐标闪一帧。
         card.actions.setTipOn(true);
+        motion.roam.onHoverChange(true);
       },
       onPointerLeave: () => {
         hoverRef.current = false;
         card.actions.setTipOn(false);
+        motion.roam.onHoverChange(false);
       },
       openChat,
       openTodo,

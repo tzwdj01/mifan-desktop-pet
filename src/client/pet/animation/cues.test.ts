@@ -60,6 +60,25 @@ describe('decideEndedCue —— 播完之后进哪条分支', () => {
     assert.deepEqual(decideEndedCue({ animations, current: 'bal1', workState: null }), { kind: 'event-done' });
   });
 
+  test('workStatus 回落复用 turn 同名动画时：进行中走档位轮换/续播，空闲或终态回 turn 分支', () => {
+    const fallbackAnims = {
+      ...animations,
+      events: {
+        ...animations.events,
+        workStatus: ['turn1', 'ws-run-a'],
+      },
+    } as unknown as Animations;
+    assert.deepEqual(decideEndedCue({ animations: fallbackAnims, current: 'turn1', workState: 'thinking' }), {
+      kind: 'work-replay',
+    });
+    assert.deepEqual(decideEndedCue({ animations: fallbackAnims, current: 'turn1', workState: null }), {
+      kind: 'turn',
+    });
+    assert.deepEqual(decideEndedCue({ animations: fallbackAnims, current: 'turn1', workState: 'success' }), {
+      kind: 'turn',
+    });
+  });
+
   test('工作状态为终态或空闲：不轮换、不续播', () => {
     for (const state of [null, undefined, 'success', 'error']) {
       const cue = decideEndedCue({ animations, current: 'ws-run-a', workState: state });

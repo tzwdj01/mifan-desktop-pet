@@ -41,6 +41,18 @@ function pickMemory(raw) {
   };
 }
 
+function pickRoam(raw) {
+  const source = raw && typeof raw === 'object' ? raw : {};
+  const modes = ['full', 'edges', 'bottom'];
+  const paces = ['slow', 'normal', 'lively'];
+  return {
+    enabled: typeof source.enabled === 'boolean' ? source.enabled : FALLBACK_ROAM.enabled,
+    mode: typeof source.mode === 'string' && modes.includes(source.mode) ? source.mode : FALLBACK_ROAM.mode,
+    pace: typeof source.pace === 'string' && paces.includes(source.pace) ? source.pace : FALLBACK_ROAM.pace,
+    avoidCursor: typeof source.avoidCursor === 'boolean' ? source.avoidCursor : FALLBACK_ROAM.avoidCursor,
+  };
+}
+
 function pickActionPacks(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
   const out = {};
@@ -75,6 +87,7 @@ function pickGlobals(main) {
     chatImageEnabled: source.chatImageEnabled === true,
     chatAnimationEnabled: source.chatAnimationEnabled === true,
     confineToScreen: source.confineToScreen === true,
+    roam: pickRoam(source.roam),
     trayEnabled: source.trayEnabled !== false,
     showDockIcon: source.showDockIcon !== false,
     updateCheckEnabled: source.updateCheckEnabled !== false,
@@ -174,6 +187,7 @@ function petsBody() {
     chatImageEnabled: state.globals.chatImageEnabled,
     chatAnimationEnabled: state.globals.chatAnimationEnabled,
     confineToScreen: state.globals.confineToScreen,
+    roam: state.globals.roam,
     trayEnabled: state.globals.trayEnabled,
     showDockIcon: state.globals.showDockIcon,
     updateCheckEnabled: state.globals.updateCheckEnabled,

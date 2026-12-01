@@ -47,6 +47,11 @@ Object.assign(PetSprite.prototype, {
     const loadGuard = (why) => {
       if (!this.pending || this.pending.gen !== gen) return;
       this.pending = null;
+      if (this.pendingRoam && !this.pendingRoam.waitingTurn) {
+        this.pendingRoam = null;
+        this.roamActive = false;
+        this.ensureRoamScheduled(3000);
+      }
       console.warn('[dsh-pet] 素材加载失败 pet=' + this.pet.id + ' anim=' + next + '：' + why + '（已释放本次切换）');
       // 播放回执：这一段没能播起来 → 如实回 failed（而不是让调用方干等到 timeout）
       if (playbackId) {
@@ -80,6 +85,7 @@ Object.assign(PetSprite.prototype, {
       this.front = this.front === 0 ? 1 : 0;
       this.pending = null;
       this.playback = playbackId || null;
+      el.playbackRate = 1;
       el.style.transform = this.facing === 'right' ? 'scaleX(-1)' : '';
       el.play()
         .then(() => {
@@ -98,6 +104,7 @@ Object.assign(PetSprite.prototype, {
         this.startSquash(el);
       }
       if (this.pendingMove) this.startMoveDrive(el);
+      if (this.pendingRoam && !this.pendingRoam.waitingTurn) this.startRoamDrive(el);
     };
     el.addEventListener('loadeddata', onReady);
     if (el.readyState >= 2) onReady();
@@ -142,6 +149,7 @@ Object.assign(PetSprite.prototype, {
     if (next) {
       // 停住正在播的那一段：宿主停不掉一段视频，完全静止只能由渲染端执行；只堵随机链入口不够，
       // 那个入口要等动画播完才被调用。
+      this.clearRoamTimer();
       this.stopMove();
       if (el) el.pause();
       // 播放回执：冻结打断了正在播的第三方点播 → 如实回 cancelled，而不是让它一直挂着 playing
@@ -166,6 +174,7 @@ Object.assign(PetSprite.prototype, {
     if (this.resumeSleepAnim()) return;
     if (this.resumeWorkStatusAnim()) return;
     if (this.animations.idle.length) this.playOnce(S.pick(this.animations.idle, this.anim));
+    this.ensureRoamScheduled();
   },
 
   /**
@@ -224,6 +233,7 @@ Object.assign(PetSprite.prototype, {
     this.sleeping = true;
     this.sleepSet = { start: state.start, loop: state.loop, end: state.end };
     this.sleepPhase = 'start';
+    this.clearRoamTimer();
     this.stopMove();
     // 与占用锁同一口径：进睡就把任务状态气泡收掉（醒来不补亮，等下一次状态变化再对齐）
     if (this.workTimer !== null) window.clearTimeout(this.workTimer);
@@ -267,22 +277,28 @@ Object.assign(PetSprite.prototype, {
     } else if (k === 'turn') {
       next = S.pick(animations.turn, this.anim);
     } else if (k === 'move') {
-      const moved = this.tryMove();
-      if (moved === false) {
+      if (this.roam && this.roam.enabled && !this.pet.fixedEnabled) {
         const act = S.pickCategoryAction(animations.categories, animations.idle, this.facing, this.anim);
         next = act.name;
-      } else if (typeof moved === 'string') {
-        next = moved;
       } else {
-        // 已有一场移动进行中：重播当前动画，不另设（绝不加载不存在的动作）
-        this.playOnce(this.anim);
-        return;
+        const moved = this.tryMove();
+        if (moved === false) {
+          const act = S.pickCategoryAction(animations.categories, animations.idle, this.facing, this.anim);
+          next = act.name;
+        } else if (typeof moved === 'string') {
+          next = moved;
+        } else {
+          // 已有一场移动进行中：重播当前动画，不另设（绝不加载不存在的动作）
+          this.playOnce(this.anim);
+          return;
+        }
       }
     } else {
       const act = S.pickCategoryAction(animations.categories, animations.idle, this.facing, this.anim);
       next = act.name;
     }
     this.playOnce(next);
+    this.ensureRoamScheduled();
   },
 
   handleEnded() {
@@ -325,9 +341,18 @@ Object.assign(PetSprite.prototype, {
     // 播放回执已在上面上报，不受这一行影响。
     if (this.frozen) return;
     const { animations } = { animations: this.animations };
-    // 事件动画播完：回 idle（与 drag/clicks 同分支，不进随机链）；气泡由定时器自动消失，与动画解耦
+    if (this.pendingRoam && this.pendingRoam.waitingTurn && animations.turn.includes(this.anim)) {
+      const next = this.facing === 'left' ? 'right' : 'left';
+      this.facing = next;
+      if (this.beginRoamLeg()) return;
+    }
+    const nonWorkEvent = Object.keys(animations.events || {}).some(
+      (k) => k !== 'workStatus' && S.poolIncludes(animations.events[k], this.anim),
+    );
+    // 事件动画播完：回 idle（与 drag/clicks 同分支，不进随机链）；气泡由定时器自动消失，与动画解耦。
+    // 若非进行中工作状态且与 turn 同名（workStatus 回落占位「东张西望转向」），按常规转向收尾。
     const isEvent = S.isEventAnim(animations.events, this.anim);
-    if (isEvent) {
+    if (isEvent && !(animations.turn.includes(this.anim) && !this.isWorkActive() && !nonWorkEvent)) {
       // 工作状态多候选档位：播完一段自动轮换到下一候选，长时间状态不单段重复；仅非终态档位轮换，
       // 终态播完即止；单候选档位由 loop 无限循环（正常不触发 ended，走不到这里）。
       const nonTerminal = this.workState && this.workState !== 'success' && this.workState !== 'error';
@@ -355,6 +380,7 @@ Object.assign(PetSprite.prototype, {
     if (animations.turn.includes(this.anim)) {
       const next = this.facing === 'left' ? 'right' : 'left';
       this.facing = next; // 立即同步：翻转后的 pickNext 用新朝向过滤 noMirror
+      if (this.pendingRoam && this.pendingRoam.waitingTurn && this.beginRoamLeg()) return;
     }
     if (animations.drag.includes(this.anim) || animations.clicks.includes(this.anim)) {
       // 互动动画播完：workStatus 非终态时恢复状态循环，否则回 idle（与浏览器同一语义）
@@ -404,6 +430,7 @@ Object.assign(PetSprite.prototype, {
   // preferredName 传入时固定用该动画（菜单点播移动动画），否则与随机链一致随机选。
   tryMove(preferredName, playbackId) {
     if (this.moveRef !== null || this.pendingMove || this.throwRef !== null) return true;
+    this.stopRoamMotion();
     const moves = this.animations.moves;
     const actions = moves.actions;
     if (!actions.length) return false;

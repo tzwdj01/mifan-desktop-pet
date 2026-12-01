@@ -105,8 +105,9 @@ export function createAnimationFlow(rt: AnimationFlowRuntime) {
       const roll = Math.random();
       // 宠物固定时，掷骰把「转向/移动」权重按 0 算；菜单点播与显式点播不走这里。
       const kind = rollKind(roll, hub.cfg().animationWeights, { fixed: hub.cfg().fixedEnabled });
-      // 只有掷到 move 档才试走位：占用中返回 true（已有移动在跑），无法移动返回 false。
-      const move = kind === 'move' ? hub.tryWalk() : undefined;
+      // 只有掷到 move 档才试走位（开启 2D 漫游时不抢占，由漫游计时器接管；固定位置也不走）。
+      const roamEnabled = hub.roam.getConfig().enabled && !hub.cfg().fixedEnabled;
+      const move = kind === 'move' && !roamEnabled ? hub.tryWalk() : undefined;
       const decision = decideNextAnimation({
         kind,
         animations: hub.anims(),
@@ -128,6 +129,7 @@ export function createAnimationFlow(rt: AnimationFlowRuntime) {
       if (decision.play && decision.anim !== null) card.actions.setAnim(decision.anim);
       card.actions.setOnce(true);
       card.actions.bumpSeq();
+      hub.roam.ensureScheduled();
     };
 
     /** 按播完判定改状态。 */
@@ -159,6 +161,7 @@ export function createAnimationFlow(rt: AnimationFlowRuntime) {
         const next = card.state.facing === 'left' ? 'right' : 'left';
         card.actions.setFacing(next);
         card.facingRef.current = next; // 立即同步：翻转后的掷骰用新朝向过滤。
+        if (hub.roam.onTurnEnded()) return;
         // 翻面不改 anim/once/seq，换源 effect 不会重跑：不显式回链，随机链就此停在末帧。
         pickNext();
         return;

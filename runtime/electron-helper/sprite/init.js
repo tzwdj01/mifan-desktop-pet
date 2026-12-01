@@ -56,6 +56,17 @@ Object.assign(PetSprite.prototype, {
     this.moveRef = null;
     this.moveToken = 0;
     this.pendingMove = null;
+    // 2D 屏幕自由漫游状态与「害羞躲鼠标」冷却
+    this.roamRef = null;
+    this.roamToken = 0;
+    this.roamTimer = null;
+    this.roamActive = false;
+    this.roamUrgent = false;
+    this.roamChainLeft = 0;
+    this.roamActiveGait = null;
+    this.pendingRoam = null;
+    this.lastCursorAvoidAt = -Infinity;
+    this.hoverBody = false;
     this.customPos = null; // 拖拽后的会话内位置（{rx, ry} 比例）；restart 回角落
   },
 
@@ -255,6 +266,8 @@ Object.assign(PetSprite.prototype, {
         this.closeMenu();
         // 切走时松手收不到 keyup：不在这里收尾，录音会一直开到 24 秒上限
         this.hearHold.release();
+        this.hoverBody = false;
+        this.onHoverLeaveForRoam();
         if (this.dragState.active) this.onPointerUp();
         if (!this.chatOpen && !this.todoOpen) this.setInteractive(false);
       },
@@ -266,6 +279,8 @@ Object.assign(PetSprite.prototype, {
         // 光标离开窗口：菜单若开着立刻收起（窗口内 DOM，离开即不可达），再恢复穿透。
         // 拖拽中与对话弹窗开着都不恢复：前者会绕过 busy 并丢失 pointerup，后者要留光标回来点输入框。
         this.closeMenu();
+        this.hoverBody = false;
+        this.onHoverLeaveForRoam();
         if (!this.chatOpen && !this.todoOpen && !this.dragState.active) this.setInteractive(false);
       },
       { signal: ac.signal },
@@ -274,7 +289,11 @@ Object.assign(PetSprite.prototype, {
     // 主进程兜底：宠物自己走开、或窗口被别的窗口接走时页面收不到 mousemove，提示会一直亮着；
     // 主进程按光标轮询判定「刚离开身体」后通知这里收起（setTip 幂等，与 mousemove 判定不冲突）。
     if (window.petBridge && typeof window.petBridge.onPointerLeft === 'function') {
-      window.petBridge.onPointerLeft(() => this.setTip(false));
+      window.petBridge.onPointerLeft(() => {
+        this.setTip(false);
+        this.hoverBody = false;
+        this.onHoverLeaveForRoam();
+      });
     }
 
     this.subscribeCollision();

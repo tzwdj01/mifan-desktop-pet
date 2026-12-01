@@ -50,6 +50,12 @@
   "notifyWhenFocused": false,
   "clickSoundEnabled": true,
   "confineToScreen": true,
+  "roam": {
+    "enabled": true,
+    "mode": "full",
+    "pace": "normal",
+    "avoidCursor": false
+  },
   "trayEnabled": true,
   "showDockIcon": true,
   "updateCheckEnabled": true,
@@ -114,6 +120,78 @@
         { "name": "慢吞吞挪步", "params": { "minDist": 45, "maxDist": 150, "leadSec": 1.1, "tailSec": 2.8 } },
         { "name": "小碎步急走", "params": { "minDist": 90, "maxDist": 260, "leadSec": 0.95, "tailSec": 1.1 } },
         { "name": "懒洋洋匍匐挪动", "params": { "minDist": 35, "maxDist": 110, "leadSec": 1.25, "tailSec": 1.4 } }
+      ],
+      "roam": [
+        {
+          "name": "漫游-悠闲猫步",
+          "speedPxPerSec": 68,
+          "seamlessLoop": true,
+          "nativeFacing": "left",
+          "paces": ["slow", "normal"],
+          "weight": 36,
+          "minDist": 160,
+          "maxDist": 460
+        },
+        {
+          "name": "漫游-好奇嗅探走",
+          "speedPxPerSec": 70,
+          "seamlessLoop": true,
+          "nativeFacing": "left",
+          "paces": ["slow", "normal"],
+          "weight": 30,
+          "minDist": 130,
+          "maxDist": 380
+        },
+        {
+          "name": "漫游-得意大摇大摆",
+          "speedPxPerSec": 98,
+          "seamlessLoop": true,
+          "nativeFacing": "left",
+          "paces": ["normal", "lively"],
+          "weight": 32,
+          "minDist": 170,
+          "maxDist": 480
+        },
+        {
+          "name": "漫游-小碎步",
+          "speedPxPerSec": 136,
+          "seamlessLoop": true,
+          "nativeFacing": "left",
+          "paces": ["normal", "lively"],
+          "weight": 34,
+          "minDist": 170,
+          "maxDist": 480
+        },
+        {
+          "name": "漫游-开心小跑",
+          "speedPxPerSec": 76,
+          "seamlessLoop": true,
+          "nativeFacing": "left",
+          "paces": ["slow", "normal", "lively"],
+          "weight": 28,
+          "minDist": 140,
+          "maxDist": 420
+        },
+        {
+          "name": "漫游-匍匐挪动",
+          "speedPxPerSec": 52,
+          "seamlessLoop": true,
+          "nativeFacing": "left",
+          "paces": ["slow"],
+          "weight": 18,
+          "minDist": 90,
+          "maxDist": 220
+        },
+        {
+          "name": "漫游-急躁冲刺",
+          "speedPxPerSec": 226,
+          "seamlessLoop": true,
+          "nativeFacing": "left",
+          "paces": ["lively"],
+          "weight": 20,
+          "minDist": 280,
+          "maxDist": 640
+        }
       ]
     },
     "categories": [

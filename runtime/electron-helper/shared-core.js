@@ -270,6 +270,458 @@ const fitWindowInArea = (o) => {
 };
 
 //#endregion
+//#region src/shared/roam.ts
+const ROAM_MODES = [
+	"full",
+	"edges",
+	"bottom"
+];
+const ROAM_PACES = [
+	"slow",
+	"normal",
+	"lively"
+];
+const DEFAULT_ROAM_CONFIG = {
+	enabled: true,
+	mode: "full",
+	pace: "normal",
+	avoidCursor: false
+};
+const ROAM_AVOID_COOLDOWN_MS = 4500;
+const ROAM_PACE_PROFILES = {
+	slow: {
+		speedPxPerSec: 68,
+		playbackRateMin: .88,
+		playbackRateMax: .96,
+		chainMinLegs: 2,
+		chainMaxLegs: 3,
+		legPauseMinMs: 250,
+		legPauseMaxMs: 700,
+		restMinMs: 3500,
+		restMaxMs: 7500,
+		minDist: 140,
+		maxDist: 360,
+		initialMinMs: 1200,
+		initialMaxMs: 2e3
+	},
+	normal: {
+		speedPxPerSec: 98,
+		playbackRateMin: .96,
+		playbackRateMax: 1.06,
+		chainMinLegs: 3,
+		chainMaxLegs: 6,
+		legPauseMinMs: 0,
+		legPauseMaxMs: 260,
+		restMinMs: 2200,
+		restMaxMs: 4800,
+		minDist: 180,
+		maxDist: 520,
+		initialMinMs: 600,
+		initialMaxMs: 1200
+	},
+	lively: {
+		speedPxPerSec: 138,
+		playbackRateMin: 1.04,
+		playbackRateMax: 1.16,
+		chainMinLegs: 6,
+		chainMaxLegs: 10,
+		legPauseMinMs: 0,
+		legPauseMaxMs: 120,
+		restMinMs: 600,
+		restMaxMs: 1800,
+		minDist: 240,
+		maxDist: 680,
+		initialMinMs: 400,
+		initialMaxMs: 800
+	}
+};
+const clamp = (value, min, max) => min >= max ? (min + max) / 2 : Math.min(Math.max(value, min), max);
+const randBetween = (min, max, rng) => min >= max ? min : min + rng() * (max - min);
+function normalizeRoamConfig(raw) {
+	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ...DEFAULT_ROAM_CONFIG };
+	const r = raw;
+	const enabled = typeof r.enabled === "boolean" ? r.enabled : DEFAULT_ROAM_CONFIG.enabled;
+	const mode = typeof r.mode === "string" && ROAM_MODES.includes(r.mode) ? r.mode : DEFAULT_ROAM_CONFIG.mode;
+	const pace = typeof r.pace === "string" && ROAM_PACES.includes(r.pace) ? r.pace : DEFAULT_ROAM_CONFIG.pace;
+	const avoidCursor = typeof r.avoidCursor === "boolean" ? r.avoidCursor : DEFAULT_ROAM_CONFIG.avoidCursor;
+	return {
+		enabled,
+		mode,
+		pace,
+		avoidCursor
+	};
+}
+function roamPaceProfile(pace) {
+	return ROAM_PACE_PROFILES[pace] ?? ROAM_PACE_PROFILES.normal;
+}
+function roamRestDelayMs(pace, rng = Math.random) {
+	const p = roamPaceProfile(pace);
+	return Math.round(randBetween(p.restMinMs, p.restMaxMs, rng));
+}
+function roamInitialDelayMs(pace, rng = Math.random) {
+	const p = roamPaceProfile(pace);
+	return Math.round(randBetween(p.initialMinMs, p.initialMaxMs, rng));
+}
+function roamChainLength(pace, rng = Math.random) {
+	const p = roamPaceProfile(pace);
+	if (p.chainMaxLegs <= p.chainMinLegs) return p.chainMinLegs;
+	const span = p.chainMaxLegs - p.chainMinLegs + 1;
+	return Math.min(p.chainMaxLegs, p.chainMinLegs + Math.floor(clamp(rng(), 0, .999999) * span));
+}
+function roamLegPauseMs(pace, rng = Math.random) {
+	const p = roamPaceProfile(pace);
+	return Math.round(randBetween(p.legPauseMinMs, p.legPauseMaxMs, rng));
+}
+function roamAnimShouldMirror(desiredFacing, nativeFacing = "left") {
+	return desiredFacing !== nativeFacing;
+}
+function roamStepEase(u) {
+	const t = clamp(u, 0, 1);
+	return .94 * t + .06 * (.5 - .5 * Math.cos(Math.PI * t));
+}
+function normalizeGaitEntry(raw) {
+	if (!raw || typeof raw.name !== "string" || raw.name.trim().length === 0) return null;
+	if (!Number.isFinite(raw.speedPxPerSec) || raw.speedPxPerSec <= 0) return null;
+	const paces = Array.isArray(raw.paces) ? raw.paces.filter((p) => ROAM_PACES.includes(p)) : void 0;
+	const out = {
+		name: raw.name.trim(),
+		speedPxPerSec: Number(raw.speedPxPerSec),
+		seamlessLoop: raw.seamlessLoop !== false,
+		nativeFacing: raw.nativeFacing === "right" ? "right" : "left"
+	};
+	if (paces && paces.length > 0) out.paces = paces;
+	if (typeof raw.weight === "number" && Number.isFinite(raw.weight) && raw.weight > 0) out.weight = raw.weight;
+	if (typeof raw.minDist === "number" && Number.isFinite(raw.minDist) && raw.minDist > 0) out.minDist = raw.minDist;
+	if (typeof raw.maxDist === "number" && Number.isFinite(raw.maxDist) && raw.maxDist > 0) out.maxDist = raw.maxDist;
+	if (typeof raw.leadSec === "number" && Number.isFinite(raw.leadSec) && raw.leadSec >= 0) out.leadSec = raw.leadSec;
+	if (typeof raw.tailSec === "number" && Number.isFinite(raw.tailSec) && raw.tailSec >= 0) out.tailSec = raw.tailSec;
+	return out;
+}
+function resolveRoamGaits(animations) {
+	const configured = animations?.moves?.roam;
+	if (Array.isArray(configured) && configured.length > 0) {
+		const valid = configured.map(normalizeGaitEntry).filter((g) => g !== null);
+		if (valid.length > 0) return valid;
+	}
+	const actions = animations?.moves?.actions ?? [];
+	if (actions.length === 0) return [];
+	const def = animations?.moves?.default ?? {};
+	const defaultMin = Number(def.minDist) || 45;
+	const defaultMax = Number(def.maxDist) || 150;
+	const defaultLead = Number(def.leadSec) || 0;
+	const defaultTail = Number(def.tailSec) || 0;
+	return actions.filter((a) => typeof a.name === "string" && a.name.trim().length > 0).map((a) => {
+		const minD = Number(a.params?.minDist ?? defaultMin);
+		const maxD = Number(a.params?.maxDist ?? defaultMax);
+		const speedPxPerSec = clamp(Math.round(maxD / 150 * 85), 48, 160);
+		return {
+			name: a.name.trim(),
+			speedPxPerSec,
+			seamlessLoop: false,
+			nativeFacing: "left",
+			minDist: minD > 0 ? minD : void 0,
+			maxDist: maxD > 0 ? maxD : void 0,
+			leadSec: Math.max(0, Number(a.params?.leadSec ?? defaultLead) || 0),
+			tailSec: Math.max(0, Number(a.params?.tailSec ?? defaultTail) || 0)
+		};
+	});
+}
+function pickWeightedGait(gaits, excludeAnim, rng) {
+	const weights = gaits.map((g) => {
+		const base = typeof g.weight === "number" && Number.isFinite(g.weight) && g.weight > 0 ? g.weight : 10;
+		return gaits.length > 1 && excludeAnim && g.name === excludeAnim ? base * .65 : base;
+	});
+	const total = weights.reduce((s, w) => s + w, 0) || 1;
+	let cursor = clamp(rng(), 0, .999999) * total;
+	for (let i = 0; i < gaits.length; i++) {
+		cursor -= weights[i];
+		if (cursor <= 0) return gaits[i];
+	}
+	return gaits[gaits.length - 1];
+}
+function pickRoamGait(animations, pace, urgent = false, excludeAnim, rng = Math.random) {
+	const all = resolveRoamGaits(animations);
+	if (all.length === 0) return null;
+	if (urgent) {
+		const byFast = [...all].sort((a, b) => b.speedPxPerSec - a.speedPxPerSec);
+		const fastPool = byFast.length > 1 ? byFast.slice(0, Math.max(1, Math.ceil(byFast.length / 2))) : byFast;
+		return pickWeightedGait(fastPool, excludeAnim, rng);
+	}
+	const hasExplicitPaceTags = all.some((g) => Array.isArray(g.paces) && g.paces.length > 0);
+	let pool;
+	if (hasExplicitPaceTags) {
+		const matched = all.filter((g) => !g.paces || g.paces.length === 0 || g.paces.includes(pace));
+		pool = matched.length > 0 ? matched : all;
+	} else {
+		const sorted = [...all].sort((a, b) => a.speedPxPerSec - b.speedPxPerSec);
+		if (pace === "slow") {
+			const slowPool = sorted.slice(0, Math.max(1, Math.ceil(sorted.length * .67)));
+			pool = rng() < .85 ? slowPool : sorted;
+		} else if (pace === "lively") {
+			const fastPool = sorted.slice(Math.floor(sorted.length / 2));
+			pool = rng() < .75 ? fastPool : sorted;
+		} else pool = sorted;
+	}
+	return pickWeightedGait(pool, excludeAnim, rng);
+}
+function pickRoamAnimation(animations, distancePx, pace, urgent = false, rng = Math.random) {
+	if (Array.isArray(animations?.moves?.roam) && animations.moves.roam.length > 0) {
+		const chosen = pickRoamGait(animations, pace, urgent, null, rng);
+		if (chosen) return chosen.name;
+	}
+	const actions = animations?.moves?.actions ?? [];
+	if (actions.length === 0) return null;
+	const defaultMax = Number(animations.moves.default?.maxDist) || 150;
+	const sorted = [...actions].sort((a, b) => (Number(a.params?.maxDist) || defaultMax) - (Number(b.params?.maxDist) || defaultMax));
+	const happyRun = typeof animations.baifan?.[0] === "string" && animations.baifan[0].length > 0 ? animations.baifan[0] : null;
+	if (urgent) {
+		if (happyRun && rng() < .6) return happyRun;
+		return sorted[sorted.length - 1].name;
+	}
+	if (pace === "lively" && distancePx >= 260 && happyRun && rng() < .4) return happyRun;
+	if (pace === "slow") {
+		const slowPool = sorted.slice(0, Math.max(1, Math.ceil(sorted.length * .67)));
+		const pool = rng() < .85 ? slowPool : sorted;
+		return pool[Math.floor(rng() * pool.length) % pool.length].name;
+	}
+	if (pace === "lively") {
+		const fastPool = sorted.slice(Math.floor(sorted.length / 2));
+		const pool = rng() < .75 ? fastPool : sorted;
+		return pool[Math.floor(rng() * pool.length) % pool.length].name;
+	}
+	if (distancePx >= 300 && sorted.length > 1) {
+		const briskPool = sorted.slice(Math.floor(sorted.length / 2));
+		const pool = rng() < .7 ? briskPool : sorted;
+		return pool[Math.floor(rng() * pool.length) % pool.length].name;
+	}
+	return sorted[Math.floor(rng() * sorted.length) % sorted.length].name;
+}
+function walkableBounds(area, halfW, halfH, sideAllow, margin) {
+	const bodyHalfW = Math.max(20, halfW - sideAllow);
+	const topBound = Math.max(20, halfH * .75) + margin;
+	const bottomBound = halfH + margin;
+	const rawMinX = area.x + bodyHalfW + margin;
+	const rawMaxX = rectRight(area) - bodyHalfW - margin - 1;
+	const rawMinY = area.y + topBound;
+	const rawMaxY = rectBottom(area) - bottomBound - 1;
+	const midX = area.x + area.width / 2;
+	const midY = area.y + area.height / 2;
+	return {
+		minX: rawMinX <= rawMaxX ? rawMinX : midX,
+		maxX: rawMinX <= rawMaxX ? rawMaxX : midX,
+		minY: rawMinY <= rawMaxY ? rawMinY : midY,
+		maxY: rawMinY <= rawMaxY ? rawMaxY : midY,
+		bodyHalfW
+	};
+}
+function targetReachable(areas, cx, cy, tx, ty, bodyHalfW, margin) {
+	const edgeMargin = Math.max(0, margin - 1);
+	if (!rectAtPoint(areas, tx - bodyHalfW - edgeMargin, ty)) return false;
+	if (!rectAtPoint(areas, tx + bodyHalfW - edgeMargin, ty)) return false;
+	if (areas.length > 1 && !rectAtPoint(areas, (cx + tx) / 2, (cy + ty) / 2)) return false;
+	return true;
+}
+function pickHorizDir(cx, b, facing, minDist, rng) {
+	const roomRight = b.maxX - cx;
+	const roomLeft = cx - b.minX;
+	const facingDir = facing === "right" ? 1 : -1;
+	const threshold = minDist * .7;
+	if (facingDir === 1 && roomRight < threshold && roomLeft >= threshold) return -1;
+	if (facingDir === -1 && roomLeft < threshold && roomRight >= threshold) return 1;
+	if (roomRight >= threshold && roomLeft >= threshold) return rng() < .7 ? facingDir : facingDir === 1 ? -1 : 1;
+	return roomRight >= roomLeft ? 1 : -1;
+}
+function clampSlope(cy, rawTy, dxAbs, b, maxRatio, minAllowance) {
+	const maxDy = Math.max(minAllowance, dxAbs * maxRatio);
+	const sloped = clamp(rawTy, cy - maxDy, cy + maxDy);
+	return clamp(sloped, b.minY, b.maxY);
+}
+function nearestEdge(cx, cy, b) {
+	const dTop = Math.abs(cy - b.minY);
+	const dBottom = Math.abs(b.maxY - cy);
+	const dLeft = Math.abs(cx - b.minX);
+	const dRight = Math.abs(b.maxX - cx);
+	const min = Math.min(dTop, dBottom, dLeft, dRight);
+	if (min === dBottom) return "bottom";
+	if (min === dRight) return "right";
+	if (min === dTop) return "top";
+	return "left";
+}
+function sampleEdgeTarget(cx, cy, b, facing, minDist, maxDist, distScale, rng) {
+	const bandW = Math.max(70 * distScale, (b.maxX - b.minX) * .18);
+	const bandH = Math.max(40 * distScale, (b.maxY - b.minY) * .16);
+	const curEdge = nearestEdge(cx, cy, b);
+	const order = [
+		"top",
+		"right",
+		"bottom",
+		"left"
+	];
+	const idx = order.indexOf(curEdge);
+	const step = rng();
+	let nextEdge = curEdge;
+	if (step >= .55 && step < .78) nextEdge = order[(idx + 1) % 4];
+	else if (step >= .78) nextEdge = order[(idx + 3) % 4];
+	if (nextEdge === "top" || nextEdge === "bottom") {
+		const dirX = pickHorizDir(cx, b, facing, minDist, rng);
+		const tx$1 = clamp(cx + dirX * randBetween(minDist, maxDist, rng), b.minX, b.maxX);
+		const bandYMin = nextEdge === "top" ? b.minY : Math.max(b.minY, b.maxY - bandH);
+		const bandYMax = nextEdge === "top" ? Math.min(b.maxY, b.minY + bandH) : b.maxY;
+		const rawTy$1 = randBetween(bandYMin, bandYMax, rng);
+		const ty$1 = clampSlope(cy, rawTy$1, Math.abs(tx$1 - cx), b, .8, 24);
+		return {
+			tx: tx$1,
+			ty: ty$1
+		};
+	}
+	const bandXMin = nextEdge === "left" ? b.minX : Math.max(b.minX, b.maxX - bandW);
+	const bandXMax = nextEdge === "left" ? Math.min(b.maxX, b.minX + bandW) : b.maxX;
+	const minHorizStep = Math.min((bandXMax - bandXMin) * .45, 60 * distScale);
+	let tx = randBetween(bandXMin, bandXMax, rng);
+	if (Math.abs(tx - cx) < minHorizStep && bandXMax - bandXMin >= minHorizStep) tx = cx - bandXMin >= bandXMax - cx ? Math.max(bandXMin, cx - minHorizStep) : Math.min(bandXMax, cx + minHorizStep);
+	const roomDown = b.maxY - cy;
+	const roomUp = cy - b.minY;
+	const dirY = roomDown > roomUp ? rng() < .75 ? 1 : -1 : rng() < .75 ? -1 : 1;
+	const rawTy = clamp(cy + dirY * randBetween(minDist * .7, maxDist * .9, rng), b.minY, b.maxY);
+	const ty = clampSlope(cy, rawTy, Math.max(minHorizStep, Math.abs(tx - cx)), b, .72, 24);
+	return {
+		tx,
+		ty
+	};
+}
+function resolvePlanMotion(profile, distScale, gait, explicitRate, urgent, rng) {
+	let playbackRate = 1;
+	if (typeof explicitRate === "number" && Number.isFinite(explicitRate)) playbackRate = clamp(explicitRate, .85, 1.2);
+	else if (gait) {
+		const rawRate = urgent ? Math.max(1.08, profile.playbackRateMax) : randBetween(profile.playbackRateMin, profile.playbackRateMax, rng);
+		playbackRate = Math.round(clamp(rawRate, .85, 1.2) * 100) / 100;
+	}
+	const baseSpeed = gait ? gait.speedPxPerSec * playbackRate : urgent ? Math.max(profile.speedPxPerSec, 115) * 1.35 : profile.speedPxPerSec;
+	return {
+		speedPxPerSec: baseSpeed * distScale,
+		playbackRate,
+		nativeFacing: gait?.nativeFacing === "right" ? "right" : "left",
+		seamlessLoop: gait ? gait.seamlessLoop !== false : false,
+		leadSec: Math.max(0, Number(gait?.leadSec) || 0),
+		tailSec: Math.max(0, Number(gait?.tailSec) || 0)
+	};
+}
+function buildPlan(cx, cy, tx, ty, facing, motion) {
+	const distance = Math.hypot(tx - cx, ty - cy);
+	const durationMs = Math.max(250, Math.round(distance / Math.max(10, motion.speedPxPerSec) * 1e3));
+	const desiredFacing = Math.abs(tx - cx) > 4 ? tx > cx ? "right" : "left" : facing;
+	return {
+		startX: cx,
+		startY: cy,
+		targetX: tx,
+		targetY: ty,
+		distance,
+		durationMs,
+		desiredFacing,
+		speedPxPerSec: motion.speedPxPerSec,
+		playbackRate: motion.playbackRate,
+		nativeFacing: motion.nativeFacing,
+		seamlessLoop: motion.seamlessLoop,
+		leadSec: motion.leadSec,
+		tailSec: motion.tailSec
+	};
+}
+function planRoamTarget(o) {
+	const rng = o.rng ?? Math.random;
+	const areas = o.areas && o.areas.length > 0 ? o.areas : [{
+		x: 0,
+		y: 0,
+		width: o.W,
+		height: o.H
+	}];
+	const currentArea = resolveRect(areas, o.cx, o.cy) ?? areas[0];
+	if (!currentArea) return null;
+	const profile = roamPaceProfile(o.pace);
+	const distScale = Math.max(.4, o.size / PET_REF_WIDTH);
+	const rawMin = o.gait?.minDist ?? profile.minDist;
+	const rawMax = Math.max(rawMin, o.gait?.maxDist ?? profile.maxDist);
+	const minDist = rawMin * distScale;
+	const maxDist = rawMax * distScale;
+	const minEffective = 28 * distScale;
+	const motion = resolvePlanMotion(profile, distScale, o.gait, o.playbackRate, false, rng);
+	const sideAllow = o.sideAllow ?? 0;
+	for (let attempt = 0; attempt < 16; attempt++) {
+		let targetArea = currentArea;
+		if ((o.mode === "full" || o.mode === "edges") && areas.length > 1 && attempt < 6 && rng() < .35) targetArea = areas[Math.floor(rng() * areas.length) % areas.length];
+		const b$1 = walkableBounds(targetArea, o.halfW, o.halfH, sideAllow, o.margin);
+		let tx$1;
+		let ty$1;
+		if (o.mode === "bottom") {
+			const stripTop = Math.max(b$1.minY, b$1.maxY - 24);
+			const dirX = pickHorizDir(o.cx, b$1, o.facing, minDist, rng);
+			tx$1 = clamp(o.cx + dirX * randBetween(minDist, maxDist, rng), b$1.minX, b$1.maxX);
+			const rawTy = randBetween(stripTop, b$1.maxY, rng);
+			ty$1 = o.cy < stripTop ? clampSlope(o.cy, rawTy, Math.abs(tx$1 - o.cx), b$1, .45, 28) : rawTy;
+		} else if (o.mode === "edges") ({tx: tx$1, ty: ty$1} = sampleEdgeTarget(o.cx, o.cy, b$1, o.facing, minDist, maxDist, distScale, rng));
+		else {
+			const dirX = targetArea === currentArea ? pickHorizDir(o.cx, b$1, o.facing, minDist, rng) : txDirectionToArea(o.cx, targetArea);
+			const dist = randBetween(minDist, maxDist, rng);
+			const angle = (rng() * 2 - 1) * .42;
+			const rawTx = targetArea === currentArea ? o.cx + dirX * Math.cos(angle) * dist : randBetween(b$1.minX, b$1.maxX, rng);
+			tx$1 = clamp(rawTx, b$1.minX, b$1.maxX);
+			const rawTy = targetArea === currentArea ? o.cy + Math.sin(angle) * dist : randBetween(b$1.minY, b$1.maxY, rng);
+			ty$1 = clampSlope(o.cy, rawTy, Math.abs(tx$1 - o.cx), b$1, .45, 24);
+		}
+		if (Math.hypot(tx$1 - o.cx, ty$1 - o.cy) < minEffective) continue;
+		if (!targetReachable(areas, o.cx, o.cy, tx$1, ty$1, b$1.bodyHalfW, o.margin)) continue;
+		return buildPlan(o.cx, o.cy, tx$1, ty$1, o.facing, motion);
+	}
+	const b = walkableBounds(currentArea, o.halfW, o.halfH, sideAllow, o.margin);
+	const tx = o.cx - b.minX >= b.maxX - o.cx ? b.minX : b.maxX;
+	const fallbackY = o.mode === "bottom" ? b.maxY : (b.minY + b.maxY) / 2;
+	const ty = clampSlope(o.cy, fallbackY, Math.abs(tx - o.cx), b, .45, 24);
+	if (Math.hypot(tx - o.cx, ty - o.cy) < minEffective) return null;
+	if (!targetReachable(areas, o.cx, o.cy, tx, ty, b.bodyHalfW, o.margin)) return null;
+	return buildPlan(o.cx, o.cy, tx, ty, o.facing, motion);
+}
+function txDirectionToArea(cx, area) {
+	const center = area.x + area.width / 2;
+	return center >= cx ? 1 : -1;
+}
+function planAvoidCursorTarget(o) {
+	const rng = o.rng ?? Math.random;
+	const areas = o.areas && o.areas.length > 0 ? o.areas : [{
+		x: 0,
+		y: 0,
+		width: o.W,
+		height: o.H
+	}];
+	const area = resolveRect(areas, o.cx, o.cy) ?? areas[0];
+	if (!area) return null;
+	const profile = roamPaceProfile(o.pace);
+	const distScale = Math.max(.4, o.size / PET_REF_WIDTH);
+	const minEffective = 28 * distScale;
+	const motion = resolvePlanMotion(profile, distScale, o.gait, o.playbackRate, true, rng);
+	const b = walkableBounds(area, o.halfW, o.halfH, o.sideAllow ?? 0, o.margin);
+	let dirX = o.cx >= o.cursorX ? 1 : -1;
+	const roomDir = dirX === 1 ? b.maxX - o.cx : o.cx - b.minX;
+	const roomOpp = dirX === 1 ? o.cx - b.minX : b.maxX - o.cx;
+	if (roomDir < 80 * distScale && roomOpp > roomDir) dirX = dirX === 1 ? -1 : 1;
+	for (let attempt = 0; attempt < 8; attempt++) {
+		const dist = randBetween(135, 240, rng) * distScale;
+		const tx = clamp(o.cx + dirX * dist, b.minX, b.maxX);
+		let rawTy;
+		if (o.mode === "bottom") {
+			const stripTop = Math.max(b.minY, b.maxY - 24);
+			rawTy = randBetween(stripTop, b.maxY, rng);
+		} else {
+			const dirY = o.cy >= o.cursorY ? 1 : -1;
+			rawTy = o.cy + dirY * randBetween(.2, .45, rng) * Math.abs(tx - o.cx);
+		}
+		const ty = clampSlope(o.cy, rawTy, Math.abs(tx - o.cx), b, .55, 24);
+		if (Math.hypot(tx - o.cx, ty - o.cy) < minEffective) continue;
+		if (!targetReachable(areas, o.cx, o.cy, tx, ty, b.bodyHalfW, o.margin)) continue;
+		return buildPlan(o.cx, o.cy, tx, ty, o.facing, motion);
+	}
+	return null;
+}
+
+//#endregion
 //#region src/shared/balance/tone.ts
 const QUOTA_WARN_PERCENT = 70;
 const QUOTA_CRIT_PERCENT = 90;
@@ -987,6 +1439,7 @@ function flattenConfigPets(merged) {
 			physics: conf.physics,
 			font: conf.font,
 			confineToScreen: conf.confineToScreen,
+			roam: conf.roam,
 			workStatusTexts: conf.workStatusTexts,
 			sleepStartTexts: conf.sleepStartTexts,
 			sleepEndTexts: conf.sleepEndTexts,
@@ -1197,6 +1650,8 @@ const SLEEP_ALLOWED_ACTIONS = [
 	"wake",
 	"home",
 	"set-display",
+	"roam-toggle",
+	"roam-mode",
 	"reload",
 	"check-update",
 	"quit-app",
@@ -1218,6 +1673,22 @@ const displayMenuBranch = () => ({
 		display,
 		hint: DISPLAY_HOTKEY_HINTS[index]
 	}))
+});
+const ROAM_MODE_LABELS = {
+	full: "全屏自由乱走",
+	edges: "绕边巡游",
+	bottom: "仅底边散步"
+};
+const roamMenuBranch = (roam) => ({
+	label: roam.enabled ? "自由乱走（开）" : "自由乱走（停）",
+	children: [{
+		label: roam.enabled ? "停下别乱跑" : "开始乱走",
+		action: "roam-toggle"
+	}, ...ROAM_MODES.map((mode) => ({
+		label: (roam.enabled && roam.mode === mode ? "✓ " : "") + ROAM_MODE_LABELS[mode],
+		action: "roam-mode",
+		roamMode: mode
+	}))]
 });
 const MORE_MENU_LABEL = "更多";
 function readMenuItems(data, surface$1) {
@@ -1417,11 +1888,11 @@ const MENU_CSS = [
 /** 面板与边界、面板之间的间距（px）。 */
 const PANEL_GAP = 4;
 function pickPanelPosition(input) {
-	const { panel, item, parent, others, clamp } = input;
-	const minLeft = clamp.x + PANEL_GAP;
-	const minTop = clamp.y + PANEL_GAP;
-	const maxLeft = clamp.x + clamp.w - PANEL_GAP - panel.w;
-	const maxTop = clamp.y + clamp.h - PANEL_GAP - panel.h;
+	const { panel, item, parent, others, clamp: clamp$1 } = input;
+	const minLeft = clamp$1.x + PANEL_GAP;
+	const minTop = clamp$1.y + PANEL_GAP;
+	const maxLeft = clamp$1.x + clamp$1.w - PANEL_GAP - panel.w;
+	const maxTop = clamp$1.y + clamp$1.h - PANEL_GAP - panel.h;
 	/** 夹进 clamp；面板比 clamp 还宽/高时贴左上角。 */
 	const clampX = (v) => Math.max(minLeft, Math.min(v, Math.max(minLeft, maxLeft)));
 	const clampY = (v) => Math.max(minTop, Math.min(v, Math.max(minTop, maxTop)));
@@ -1466,8 +1937,8 @@ function isBranchNode(n) {
 	return "children" in n && Array.isArray(n.children);
 }
 function mountContextMenu(opts) {
-	const { tree, x, y, onAction, onClose, clamp } = opts;
-	const c = clamp && Number.isFinite(clamp.x + clamp.y + clamp.w + clamp.h) ? clamp : {
+	const { tree, x, y, onAction, onClose, clamp: clamp$1 } = opts;
+	const c = clamp$1 && Number.isFinite(clamp$1.x + clamp$1.y + clamp$1.w + clamp$1.h) ? clamp$1 : {
 		x: 0,
 		y: 0,
 		w: window.innerWidth,
@@ -1541,7 +2012,7 @@ function mountContextMenu(opts) {
 		const panel = document.createElement("div");
 		panel.className = "dsh-pet-menu-column";
 		panel.style.display = "none";
-		if (clamp) panel.style.maxHeight = Math.min(460, Math.max(120, c.h - 16)) + "px";
+		if (clamp$1) panel.style.maxHeight = Math.min(460, Math.max(120, c.h - 16)) + "px";
 		root.appendChild(panel);
 		for (const node of nodes) {
 			const item = document.createElement("div");
@@ -2549,10 +3020,10 @@ function hearUrlOf(baseUrl) {
 }
 function mountChatDialog(opts) {
 	injectChatCss();
-	const { petId, surface: surface$1, x, y, onSent, onClose, clamp } = opts;
+	const { petId, surface: surface$1, x, y, onSent, onClose, clamp: clamp$1 } = opts;
 	const baseUrl = opts.baseUrl ?? ROUTE_PATH + "/chat";
 	const withPet = baseUrl + "?pet=" + encodeURIComponent(petId) + "&surface=" + surface$1;
-	const c = clamp && Number.isFinite(clamp.x + clamp.y + clamp.w + clamp.h) ? clamp : {
+	const c = clamp$1 && Number.isFinite(clamp$1.x + clamp$1.y + clamp$1.w + clamp$1.h) ? clamp$1 : {
 		x: 0,
 		y: 0,
 		w: window.innerWidth,
@@ -4765,15 +5236,15 @@ function isTodoHotkey(e) {
 const TOOLTIP_CLASS = "pet-tooltip";
 const TOOLTIP_GAP_RATIO = .022;
 function tooltipPlacement(cursor, tip, bounds, gap) {
-	const clamp = (v, lo, hi) => hi < lo ? lo : Math.min(Math.max(v, lo), hi);
+	const clamp$1 = (v, lo, hi) => hi < lo ? lo : Math.min(Math.max(v, lo), hi);
 	const rightMax = bounds.x + bounds.w;
 	const bottomMax = bounds.y + bounds.h;
 	let x = cursor.x + gap;
 	if (x + tip.w > rightMax) x = cursor.x - gap - tip.w;
-	x = clamp(x, bounds.x, rightMax - tip.w);
+	x = clamp$1(x, bounds.x, rightMax - tip.w);
 	let y = cursor.y + gap;
 	if (y + tip.h > bottomMax) y = cursor.y - gap - tip.h;
-	y = clamp(y, bounds.y, bottomMax - tip.h);
+	y = clamp$1(y, bounds.y, bottomMax - tip.h);
 	return {
 		x,
 		y
@@ -5263,6 +5734,7 @@ exports.CUSTOM_TAGS = CUSTOM_TAGS
 exports.DEAD_ZONE_SPEED = DEAD_ZONE_SPEED
 exports.DEFAULT_FONT = DEFAULT_FONT
 exports.DEFAULT_PHYSICS = DEFAULT_PHYSICS
+exports.DEFAULT_ROAM_CONFIG = DEFAULT_ROAM_CONFIG
 exports.DEFAULT_ROLLING_LABEL = DEFAULT_ROLLING_LABEL
 exports.DEFAULT_THROW_POWER = DEFAULT_THROW_POWER
 exports.DEFAULT_UPDATE_CHECK_INTERVAL_HOURS = DEFAULT_UPDATE_CHECK_INTERVAL_HOURS
@@ -5304,6 +5776,11 @@ exports.RESTITUTION = RESTITUTION
 exports.REST_NORMAL = REST_NORMAL
 exports.REST_NORMAL_EPS = REST_NORMAL_EPS
 exports.REST_TANGENT = REST_TANGENT
+exports.ROAM_AVOID_COOLDOWN_MS = ROAM_AVOID_COOLDOWN_MS
+exports.ROAM_MODES = ROAM_MODES
+exports.ROAM_MODE_LABELS = ROAM_MODE_LABELS
+exports.ROAM_PACES = ROAM_PACES
+exports.ROAM_PACE_PROFILES = ROAM_PACE_PROFILES
 exports.ROUTE_PATH = ROUTE_PATH
 exports.ROUTE_SEGMENT = ROUTE_SEGMENT
 exports.SCORE_MIN_SPEED = SCORE_MIN_SPEED
@@ -5405,6 +5882,7 @@ exports.mountPrefixOf = mountPrefixOf
 exports.mountScorePopup = mountScorePopup
 exports.nearestIndex = nearestIndex
 exports.nextWorkStatusAnim = nextWorkStatusAnim
+exports.normalizeRoamConfig = normalizeRoamConfig
 exports.normalizeUpdateIntervalHours = normalizeUpdateIntervalHours
 exports.overlapPush = overlapPush
 exports.parseDateTimeLocal = parseDateTimeLocal
@@ -5413,10 +5891,14 @@ exports.parseTodoList = parseTodoList
 exports.patchTodo = patchTodo
 exports.pick = pick
 exports.pickCategoryAction = pickCategoryAction
+exports.pickRoamAnimation = pickRoamAnimation
+exports.pickRoamGait = pickRoamGait
 exports.pickSleepSet = pickSleepSet
 exports.pickSlot = pickSlot
 exports.pickWeightedCategory = pickWeightedCategory
+exports.planAvoidCursorTarget = planAvoidCursorTarget
 exports.planMove = planMove
+exports.planRoamTarget = planRoamTarget
 exports.playSayVoice = playSayVoice
 exports.pointInRect = pointInRect
 exports.poolIncludes = poolIncludes
@@ -5448,6 +5930,15 @@ exports.resetInText = resetInText
 exports.resolveFontPx = resolveFontPx
 exports.resolveLeafPath = resolveLeafPath
 exports.resolveRect = resolveRect
+exports.resolveRoamGaits = resolveRoamGaits
+exports.roamAnimShouldMirror = roamAnimShouldMirror
+exports.roamChainLength = roamChainLength
+exports.roamInitialDelayMs = roamInitialDelayMs
+exports.roamLegPauseMs = roamLegPauseMs
+exports.roamMenuBranch = roamMenuBranch
+exports.roamPaceProfile = roamPaceProfile
+exports.roamRestDelayMs = roamRestDelayMs
+exports.roamStepEase = roamStepEase
 exports.rollKind = rollKind
 exports.routePathOf = routePathOf
 exports.screenOfBox = screenOfBox

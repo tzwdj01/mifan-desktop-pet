@@ -7,7 +7,7 @@
 import { isNoMirrorAnimation, isSleepAllowedAction } from '../../shared/menu.ts';
 import type { MenuLeaf } from '../../shared/menu.ts';
 import { ROUTE_PATH } from '../../shared/constants.ts';
-import type { Animations } from '../../shared/types.ts';
+import type { Animations, RoamMode } from '../../shared/types.ts';
 import { postAction } from '../../shared/state.ts';
 import { setMenuClick } from '../menu-service.ts';
 
@@ -49,6 +49,12 @@ export interface MenuActionDeps {
   say?: (text: string) => void;
   /** 睡觉拒绝台词池（条目级配置）。缺省 = 静默拒绝，不弹文字。 */
   sleepRefuseTexts?: () => string[];
+  /** 快捷开关屏幕自由漫游（当前会话）。 */
+  toggleRoam?: () => void;
+  /** 快捷切换漫游模式（当前会话）。 */
+  setRoamMode?: (mode: RoamMode) => void;
+  /** 回家或中断后恢复漫游排期。 */
+  resumeRoam?: () => void;
 }
 
 /** 睡着时仍然放行的菜单动作由 shared/menu 的 isSleepAllowedAction 判定（两端共用一份）。 */
@@ -177,11 +183,20 @@ export function createMenuActions(deps: MenuActionDeps): MenuActions {
       void switchDisplay(deps, display);
       return;
     }
+    if (leaf.action === 'roam-toggle') {
+      deps.toggleRoam?.();
+      return;
+    }
+    if (leaf.action === 'roam-mode') {
+      if (leaf.roamMode) deps.setRoamMode?.(leaf.roamMode);
+      return;
+    }
     if (leaf.action === 'home') {
       // 回到初始位置：停漫游与抛掷，清掉会话位置，回配置角落。
       deps.stopThrow();
       deps.stopMove();
       deps.resetPosition();
+      deps.resumeRoam?.();
       return;
     }
     if (!leaf.anim) return;

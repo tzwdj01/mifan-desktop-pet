@@ -6,7 +6,7 @@
  * @module dsh-pet/src/client/pet/animation/cues
  */
 import { isEventAnim, nextWorkStatusAnim, poolIncludes } from '../../../shared/pickers.ts';
-import type { Animations } from '../../../shared/types.ts';
+import type { Animations, EventSlot } from '../../../shared/types.ts';
 
 /** 播完之后该做什么。 */
 export type EndedCue =
@@ -50,6 +50,12 @@ export function decideEndedCue(input: EndedInput): EndedCue {
     if (nextWork !== null) return { kind: 'work-rotate', anim: nextWork };
     // 单候选档位意外 ended 时续播同一段。
     if (poolIncludes(animations.events?.workStatus ?? [], current)) return { kind: 'work-replay' };
+  }
+  const inNonWorkEvent = (Object.entries(animations.events ?? {}) as Array<[string, EventSlot[]]>).some(
+    ([k, pool]) => k !== 'workStatus' && poolIncludes(pool, current),
+  );
+  if (animations.turn.includes(current) && !isWorkActive(workState) && !inNonWorkEvent) {
+    return { kind: 'turn' };
   }
   if (isEvent) return { kind: 'event-done' };
   if (animations.turn.includes(current)) return { kind: 'turn' };

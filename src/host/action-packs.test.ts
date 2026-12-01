@@ -208,7 +208,14 @@ describe('actionPacks 校验、保存与 readAllConfig 集成', () => {
             turn: ['东张西望转向'],
             drag: ['悬空挣扎'],
             clicks: ['点击-蹭蹭开心'],
-            moves: { default: { minDist: 45, maxDist: 150 }, actions: [] },
+            moves: {
+              default: { minDist: 45, maxDist: 150 },
+              actions: [],
+              roam: [
+                { name: '四季-春天扑蝴蝶', speedPxPerSec: 120 },
+                { name: '不存在的漫游动画', speedPxPerSec: 130 },
+              ],
+            },
             categories: [{ id: '小动作', weight: 28, actions: ['打哈欠伸懒腰'] }],
             events: {
               balance: ['待机呼吸'],
@@ -243,6 +250,8 @@ describe('actionPacks 校验、保存与 readAllConfig 集成', () => {
       const ws = (anims.events as Record<string, string[]>).workStatus;
       assert.equal(ws[0], '东张西望转向');
       assert.equal(ws[1], '工作-狂敲键盘');
+      const roamPool = ((anims.moves as Record<string, unknown>).roam as Array<{ name: string }>) ?? [];
+      assert.deepEqual(roamPool, [{ name: '四季-春天扑蝴蝶', speedPxPerSec: 120 }]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

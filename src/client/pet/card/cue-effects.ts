@@ -140,6 +140,7 @@ export function createCueEffects(rt: CueEffectsRuntime) {
         // 推进信号，宠物会一直卡在工作动画上。
         if (poolIncludes(hub.anims().events?.workStatus ?? [], card.animRef.current)) hub.ownAnim.stopLoopingFront();
         hub.bubbles.resetWork();
+        hub.roam.ensureScheduled(1200);
         return;
       }
       const pool = hub.anims().events?.workStatus;
@@ -167,6 +168,8 @@ export function createCueEffects(rt: CueEffectsRuntime) {
       // 文本总是更新，任务详情可能在同一状态下变化。
       hub.bubbles.updateWorkText(workStatus.task ?? configuredText ?? null);
       const terminal = workStatus.state === 'success' || workStatus.state === 'error';
+      if (terminal) hub.roam.ensureScheduled(1200);
+      else hub.roam.clearTimer();
       // 只在状态变化时点亮或收起气泡：同状态后续 tick 不重新点亮已自动收起的终态气泡。
       if (stateChanged) hub.bubbles.lightWork(terminal);
       // 循环语义：终态播一遍；非终态单候选无限循环，多候选播一遍后由播完判定轮换。

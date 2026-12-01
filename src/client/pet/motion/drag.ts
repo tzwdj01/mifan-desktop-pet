@@ -107,6 +107,8 @@ export interface DragCard {
   setBox: (box: BoxPoint) => void;
   /** 原地放下：提交夹取后的归一化中心。 */
   commitPlace: (box: BoxPoint) => void;
+  /** 松手或停止交互后恢复漫游排期。 */
+  resumeRoam?: () => void;
 }
 
 /** 拖拽驱动对外的读写面。 */
@@ -418,6 +420,8 @@ export function createDrag(card: () => DragCard): Drag {
         c.setOnce(true);
       }
       settleRelease(c, point);
+    } else {
+      c.resumeRoam?.();
     }
     restoreTip(c, point);
   };

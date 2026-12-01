@@ -10,7 +10,7 @@
 export function globalsScript(): string {
   return `
 function globalCards() {
-  return [globalFlagsCard, actionPacksCard, voiceCard, fontCard, physicsCard, motionCard, modelCard, memoryCard, environmentCard, codexBridgeCard, updateCard, advancedCard];
+  return [globalFlagsCard, roamCard, actionPacksCard, voiceCard, fontCard, physicsCard, motionCard, modelCard, memoryCard, environmentCard, codexBridgeCard, updateCard, advancedCard];
 }
 
 function actionPacksCard() {
@@ -100,6 +100,61 @@ function globalFlagsCard() {
       (value) => setGlobal('showDockIcon', value),
     ),
   ]);
+}
+
+function roamCard() {
+  const g = state.globals;
+  return card(
+    '屏幕自由漫游',
+    '让米饭在屏幕上自由溜达；进入任务工作状态（思考 / 执行 / 等待）时自动暂停，等任务完成后继续走。单宠勾选「固定位置」时停在原地。',
+    [
+      toggleRow(
+        'g-roam-enabled',
+        '启用屏幕自由漫游',
+        '默认开启全屏自由乱走；也可在米饭右键菜单里随时临时暂停或切换模式。',
+        g.roam.enabled,
+        (value) => {
+          g.roam = Object.assign({}, g.roam, { enabled: value });
+        },
+      ),
+      selectField(
+        'g-roam-mode',
+        '漫游模式',
+        g.roam.mode,
+        [
+          { value: 'full', label: '全屏自由乱走' },
+          { value: 'edges', label: '绕边巡游（避开屏幕中央）' },
+          { value: 'bottom', label: '仅底边散步' },
+        ],
+        (value) => {
+          g.roam = Object.assign({}, g.roam, { mode: value });
+        },
+        '随时可切换；点击页面底部「保存」后写入配置并立即生效。',
+      ),
+      selectField(
+        'g-roam-pace',
+        '活跃度',
+        g.roam.pace,
+        [
+          { value: 'slow', label: '佛系慢走' },
+          { value: 'normal', label: '正常溜达' },
+          { value: 'lively', label: '撒欢乱跑' },
+        ],
+        (value) => {
+          g.roam = Object.assign({}, g.roam, { pace: value });
+        },
+      ),
+      toggleRow(
+        'g-roam-avoid-cursor',
+        '害羞躲鼠标',
+        '关闭时（默认）：鼠标移到米饭身上会自动停下，方便点击、摸摸或右键；开启后：鼠标靠近时米饭会害羞小跑躲开一小段距离（带冷却时间，仍可点到）。',
+        g.roam.avoidCursor,
+        (value) => {
+          g.roam = Object.assign({}, g.roam, { avoidCursor: value });
+        },
+      ),
+    ],
+  );
 }
 
 function environmentCard() {

@@ -7,6 +7,7 @@
  */
 import { FONT_PRESETS } from '../../shared/fonts.ts';
 import { PET_DISPLAYS } from '../../shared/config.ts';
+import { ROAM_MODES, ROAM_PACES } from '../../shared/roam.ts';
 import { defaultLog } from '../log-file.ts';
 
 /** 位置角落白名单 */
@@ -25,6 +26,12 @@ export const PET_DISPLAY_SET: ReadonlySet<string> = new Set(PET_DISPLAYS);
 
 /** font.family 白名单：唯一来源是 shared/fonts 的 FONT_PRESETS，宿主只取 id 做校验。 */
 export const FONT_FAMILY_SET: ReadonlySet<string> = new Set(FONT_PRESETS.map((preset) => preset.id));
+
+/** 漫游范围模式白名单：唯一来源是 shared/roam 的 ROAM_MODES。 */
+export const ROAM_MODE_SET: ReadonlySet<string> = new Set(ROAM_MODES);
+
+/** 漫游活跃度白名单：唯一来源是 shared/roam 的 ROAM_PACES。 */
+export const ROAM_PACE_SET: ReadonlySet<string> = new Set(ROAM_PACES);
 
 /** id 禁用的字符（Windows 文件名保留符 + 控制字符，防配置值逃逸文件路径）。
  *  同时被 thumb 路由的 petId 校验复用：那里同样是「标识符不得当路径片段」。 */
@@ -58,6 +65,7 @@ export const GLOBAL_DEFAULT_KEYS = [
   'animationWeights',
   'font',
   'confineToScreen',
+  'roam',
   'voiceEnabled',
   'voiceName',
   'voiceVolume',

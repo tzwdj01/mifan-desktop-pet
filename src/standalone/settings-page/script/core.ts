@@ -8,6 +8,8 @@
  * @module dsh-pet/src/standalone/settings-page/script/core
  */
 
+import { DEFAULT_ROAM_CONFIG } from '../../../shared/roam.ts';
+
 /** 脚本片段需要的枚举与默认值，全部由装配入口从源码常量注入。 */
 export interface ScriptConsts {
   /** 可选音色（来自语音注册表的内置实现，id 已是限定 id；provider 是分组标题）。 */
@@ -31,6 +33,8 @@ export interface ScriptConsts {
   readonly font: unknown;
   /** 动作频率默认值（来自 shared/weights.ts）。 */
   readonly weights: unknown;
+  /** 屏幕自由漫游默认值（来自 shared/roam.ts）；可选以兼容既有测试夹具。 */
+  readonly roam?: unknown;
   /** 内置 PowerContext 记忆实现的 id（来自 shared/memory.ts）。 */
   readonly powerContextProviderId: string;
 }
@@ -55,6 +59,7 @@ const CORNERS = ${JSON.stringify(consts.corners)};
 const FALLBACK_PHYSICS = ${JSON.stringify(consts.physics)};
 const FALLBACK_FONT = ${JSON.stringify(consts.font)};
 const FALLBACK_WEIGHTS = ${JSON.stringify(consts.weights)};
+const FALLBACK_ROAM = ${JSON.stringify(consts.roam ?? DEFAULT_ROAM_CONFIG)};
 const POWERCONTEXT_ID = ${JSON.stringify(consts.powerContextProviderId)};
 const FALLBACK_INTERVAL_SEC = 300;
 const state = { config: null, meta: null, globals: null, pets: {}, prompts: {}, entry: 'main', petIndex: 0, dirty: false, voiceOptions: null, speechProviders: null, memoryProviders: null };

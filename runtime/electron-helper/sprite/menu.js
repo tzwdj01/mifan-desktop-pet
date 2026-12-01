@@ -19,6 +19,7 @@ Object.assign(PetSprite.prototype, {
     if (d.active || d.dragging || this.justDragged || this.menuOpen) return;
     e.preventDefault();
     this.stopThrow(); // 菜单弹出前停住飞行中的宠物
+    this.clearRoamTimer();
     this.stopMove(); // 菜单悬停期间宠物不漫游
     // 桌面专属工具根项 + 共享菜单树（动作 → 分类 → 具体动画）。碎碎念/对话无条件显示：手动触发
     // 不受 whisperEnabled 限制（该字段只影响自动轮询）。首项文案与去向随宿主形态变，见 OPEN_LABEL。
@@ -53,9 +54,10 @@ Object.assign(PetSprite.prototype, {
       if (this.sleeping) tools.push({ label: '起来', action: 'wake', hint: S.SLEEP_HOTKEY_HINT });
       else tools.push({ label: '睡觉', action: 'sleep', hint: S.SLEEP_HOTKEY_HINT });
     }
-    // 动作树之后是维护类：独立应用精简掉 DSH 网页显示位置分支，只留检查更新、重载配置与回到初始位置。
+    // 动作树之后是维护类：独立应用精简掉 DSH 网页显示位置分支，只留检查更新、自由乱走、重载配置与回到初始位置。
     const tail = [
       ...(OPEN_TARGET === 'standalone' ? [{ label: '检查更新', action: 'check-update' }] : [S.displayMenuBranch()]),
+      S.roamMenuBranch(this.roam || S.DEFAULT_ROAM_CONFIG),
       // 重载配置：请宿主重启桌面 Helper，全部窗口按最新配置重建。维护动作，排在回到初始位置之前。
       { label: '重载配置', action: 'reload' },
       { label: '回到初始位置', action: 'home' },
@@ -87,6 +89,7 @@ Object.assign(PetSprite.prototype, {
         window.__dshPetDebug.menuOpen = false;
         this.syncInputBusy();
         if (!this.inputBusy()) this.setInteractive(false);
+        this.ensureRoamScheduled();
       },
     });
     this.menuClose = m.close;
@@ -157,6 +160,14 @@ Object.assign(PetSprite.prototype, {
       this.setPetDisplay(leaf.display); // 改这只宠物的显示位置：写 display 配置，由宿主重载生效
       return;
     }
+    if (leaf.action === 'roam-toggle') {
+      this.setRoamRuntime({ enabled: !(this.roam && this.roam.enabled) });
+      return;
+    }
+    if (leaf.action === 'roam-mode') {
+      if (leaf.roamMode) this.setRoamRuntime({ enabled: true, mode: leaf.roamMode });
+      return;
+    }
     if (leaf.action === 'reload') {
       this.reloadDesktop(); // 请宿主重启桌面 Helper：全部桌面宠物窗口按最新配置重建
       return;
@@ -180,6 +191,7 @@ Object.assign(PetSprite.prototype, {
       else if (moved === true && playbackId) this.reportPlayback(playbackId, 'failed', 'busy');
       return;
     }
+    this.stopRoamMotion();
     this.playOnce(leaf.anim, playbackId);
   },
 
@@ -192,6 +204,7 @@ Object.assign(PetSprite.prototype, {
     window.__dshPetDebug.menuOpen = false;
     this.syncInputBusy(); // 菜单关：若没有别的占用（拖拽/弹窗）则交还常规判定
     if (!this.inputBusy()) this.setInteractive(false);
+    this.ensureRoamScheduled();
   },
 
   // 「查看余额」菜单：POST 动作让宿主刷新余额。结果这里什么都不用做——写叶子会让版本号变，
@@ -333,10 +346,13 @@ Object.assign(PetSprite.prototype, {
         window.__dshPetDebug.chatOpen = false;
         this.syncInputBusy(); // 弹窗关：交还常规判定（菜单还开着的话仍保持忙）
         if (!this.menuOpen) this.setInteractive(false); // 无菜单时恢复命中区穿透
+        this.ensureRoamScheduled();
       },
     });
     this.chatMount = m;
     this.chatOpen = true; // 穿透守卫：弹窗期间整窗保持可交互
+    this.clearRoamTimer();
+    this.stopRoamMotion();
     window.__dshPetDebug.chatOpen = true;
     this.syncInputBusy();
     this.setInteractive(true);
@@ -371,6 +387,8 @@ Object.assign(PetSprite.prototype, {
     this.bubble.replaceChildren(panel.el);
     this.todoPanel = panel;
     this.todoOpen = true;
+    this.clearRoamTimer();
+    this.stopRoamMotion();
     window.__dshPetDebug.todoOpen = true;
     this.renderBubble();
     this.syncInputBusy();
@@ -387,14 +405,17 @@ Object.assign(PetSprite.prototype, {
     window.__dshPetDebug.todoOpen = false;
     this.renderBubble();
     if (!this.menuOpen && !this.chatOpen) this.setInteractive(false);
+    this.ensureRoamScheduled();
   },
 
   // 「回到初始位置」菜单：停掉漫游/移动，清掉会话位置，回到配置角落
   goHome() {
+    this.clearRoamTimer();
     this.stopThrow();
     this.stopMove();
     this.customPos = null;
     this.position();
+    this.ensureRoamScheduled();
   },
 
   // 「重载配置」菜单：请宿主重启桌面 Helper，与设置页「保存」同一条重启路径（宿主 POST /reload →

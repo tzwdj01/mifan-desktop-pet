@@ -215,6 +215,7 @@ export function createOwnAnimation(deps: OwnAnimationDeps): OwnAnimation {
       front = front === 0 ? 1 : 0;
       pending = null;
       playing = cuePlaybackId;
+      el.playbackRate = 1;
       el.style.transform = deps.facing() === 'right' ? 'scaleX(-1)' : '';
       el.play()
         .then(() => {

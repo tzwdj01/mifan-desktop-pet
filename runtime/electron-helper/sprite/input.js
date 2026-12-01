@@ -228,6 +228,7 @@ Object.assign(PetSprite.prototype, {
         }
       }
     }
+    if (this.throwRef === null) this.ensureRoamScheduled();
   },
 
   /**
@@ -363,11 +364,15 @@ Object.assign(PetSprite.prototype, {
     const px = wx - this.winOffset.x;
     const py = wy - this.winOffset.y;
     const inBody = px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
+    const wasHover = this.hoverBody;
     // 快捷键与拖拽都只在"光标在身体上"时生效，与提示/穿透同源，避免另一套判定
     this.hoverBody = inBody;
+    const cursorX = this.pos.x - this.winOffset.x + wx;
+    const cursorY = this.pos.y - this.winOffset.y + wy;
+    this.onRoamPointerMove(cursorX, cursorY, inBody, wasHover);
     // 光标存视口坐标（窗口原点 + 窗口内坐标）：窗口随宠物移动时贴光标不会漂。必须在 setTip 之前
     // 更新——setTip 变显隐时会立刻渲染一次，晚一步就会用上一次的光标摆位。
-    if (inBody) this.tipCursor = { x: this.pos.x - this.winOffset.x + wx, y: this.pos.y - this.winOffset.y + wy };
+    if (inBody) this.tipCursor = { x: cursorX, y: cursorY };
     this.setInteractive(inBody);
     // 悬浮提示与可交互判定同源（同一个 inBody）：进身体出现，离开收起
     this.setTip(inBody);

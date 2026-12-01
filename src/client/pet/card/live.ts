@@ -10,6 +10,7 @@ import type { Drag } from '../motion/drag.ts';
 import type { Flight } from '../motion/flight.ts';
 import type { PositionFollow } from '../motion/position-follow.ts';
 import type { SquashDriver } from '../motion/squash.ts';
+import type { Roam } from '../motion/roam.ts';
 import type { Walk } from '../motion/walk.ts';
 
 /** 装配根迟绑的驱动与服务：先创建的一方经它回调后创建的一方。 */
@@ -18,6 +19,10 @@ export interface CardLive {
   ownAnim: OwnAnimation;
   /** 走位。 */
   walk: Walk;
+  /** 2D 屏幕自由漫游。 */
+  roam: Roam;
+  /** 右键菜单或对话浮层是否打开（漫游期间需让位）。 */
+  isOverlayOpen?: () => boolean;
   /** 抛掷飞行。 */
   flight: Flight;
   /** 位置跟随。 */

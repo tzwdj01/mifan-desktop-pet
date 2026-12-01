@@ -155,14 +155,17 @@ export function createCardRuntime(rt: PetRuntime) {
       arena,
       card,
       cfgRef,
+      fixedEnabled: cfg.fixedEnabled,
       live: liveRef,
       metrics: { bottomPad, halfH, halfW, sideAllow, size },
       moves: petAnims.moves,
       petId: cfg.id,
+      ...(cfg.roam === undefined ? {} : { roamConfig: cfg.roam }),
       root: () => rootRef.current,
       setAnim: actions.setAnim,
       setCustomPos: actions.setCustomPos,
       setOnce: actions.setOnce,
+      workStatusRef,
     });
 
     const drag = useCardDrag({
@@ -210,14 +213,20 @@ export function createCardRuntime(rt: PetRuntime) {
         actions.setCuePlayback(playbackId);
       },
       report: reportPlayback,
-      resetPosition: () => actions.setCustomPos(null),
+      resetPosition: () => {
+        motion.roam.clearTimer();
+        actions.setCustomPos(null);
+      },
+      resumeRoam: () => motion.roam.ensureScheduled(),
       // 睡觉：菜单在点击那一刻就要能拒绝（对话弹窗、待办面板、动作点播都是纯前端行为，宿主拦不到）
       say: (text) => liveRef.current.flow?.speak(text, undefined, undefined, undefined, false),
+      setRoamMode: (mode) => motion.roam.setMode(mode),
       locked: () => ownAnim.isFrozen(),
       sleepRefuseTexts: () => cfgRef.current.sleepRefuseTexts ?? [],
       sleeping: () => liveRef.current.flow?.sleeping() ?? false,
       stopMove: motion.stopMove,
       stopThrow: () => motion.flight.stop(),
+      toggleRoam: () => motion.roam.toggleEnabled(),
       tryMove: motion.walk.tryMove,
       warn: (message) => console.warn(message),
     });
@@ -230,6 +239,7 @@ export function createCardRuntime(rt: PetRuntime) {
       lockTick,
       onFrozen: () => {
         // 光堵随机链不够：它只在动画播完时调用，不暂停会把当前这段播完才停。
+        motion.roam.clearTimer();
         motion.stopMove();
         // 任务状态气泡：锁一生效就收掉，解冻不补亮。
         bubbles.hideWork();
@@ -242,6 +252,7 @@ export function createCardRuntime(rt: PetRuntime) {
           actions.setOnce(true);
           actions.bumpSeq();
         }
+        motion.roam.ensureScheduled();
       },
       setFrozen: ownAnim.setFrozen,
     });
@@ -270,6 +281,7 @@ export function createCardRuntime(rt: PetRuntime) {
       locked: () => ownAnim.isFrozen(),
       stopMotion: motion.stopMove,
       tryWalk: motion.walk.tryMove,
+      roam: motion.roam,
     };
     // 七条指令的分派在 cue-effects：这里只把当拍 props 交过去。
     useCueEffects(hub, props);

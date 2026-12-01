@@ -89,6 +89,8 @@ class PetSprite {
     this.font = fontConf;
     // 抛掷锁定在当前屏幕：true = 只在松手时所在那块屏内弹（屏缝当墙），false = 照常跨屏飞行
     this.confineToScreen = pet.confineToScreen === true || config.confineToScreen === true;
+    // 屏幕自由漫游配置：拍平实例优先，其次全局，最后共享默认
+    this.roam = S.normalizeRoamConfig(pet.roam || (config && config.roam));
     // 素材根按 assetRoot（文件宠物 = 配置文件前缀，多实例共享同一素材目录）或宠物 id 回落
     this.assetRoot = pet.assetRoot || pet.id;
     this.assetBase = BASE + '/thumb/' + encodeURIComponent(this.assetRoot) + '/';
@@ -117,6 +119,7 @@ class PetSprite {
     this.stopDragFollow();
     this.stopSquash();
     this.stopMove();
+    this.clearRoamTimer();
     this.el.remove();
   }
 

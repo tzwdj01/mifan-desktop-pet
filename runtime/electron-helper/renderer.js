@@ -46,6 +46,8 @@ async function loadConfig() {
     physics: (merged && merged.main && merged.main.physics) || S.DEFAULT_PHYSICS,
     // 抛掷锁定在当前屏幕（根字段；合并器已填内置默认 false）
     confineToScreen: (merged && merged.main && merged.main.confineToScreen) === true,
+    // 屏幕自由漫游（全局默认开启全屏自由乱走）
+    roam: S.normalizeRoamConfig(merged && merged.main ? merged.main.roam : undefined),
     // 点击音效开关（全局一份，只读 main 条目；合并器已填内置默认 false = 静音）
     clickSoundEnabled: (merged && merged.main && merged.main.clickSoundEnabled) === true,
     // 自动检查更新开关与间隔（全局，默认 true / 6h）
@@ -99,6 +101,7 @@ async function boot() {
     window.__dshPetDebug.configOk = true;
     window.__dshPetDebug.spriteCount = sprites.length;
     for (const s of sprites) s.playIdle();
+    for (const s of sprites) s.startRoamLoop();
     startLoops();
   } catch (e) {
     const msg = '配置加载失败：' + (e && e.message ? String(e.message) : String(e));
@@ -152,7 +155,7 @@ if (window.petBridge && window.petBridge.onDisplays) {
 // 宠物拉回 customPos。跨屏时 Windows 会因 WM_DPICHANGED 主动改窗口尺寸，不设防就会看到宠物跳回上一个落点。
 window.addEventListener('resize', () => {
   for (const s of sprites) {
-    if (s.dragState.active || s.throwRef !== null || s.moveRef !== null) continue;
+    if (s.dragState.active || s.throwRef !== null || s.moveRef !== null || s.roamActive) continue;
     s.position();
   }
 });

@@ -16,6 +16,7 @@ import { ROUTE_SEGMENT } from '../shared/constants.ts';
 import { DEFAULT_FONT, FONT_PRESETS } from '../shared/fonts.ts';
 import { POWERCONTEXT_MEMORY_ID } from '../shared/memory.ts';
 import { DEFAULT_PHYSICS } from '../shared/physics.ts';
+import { DEFAULT_ROAM_CONFIG } from '../shared/roam.ts';
 import { DEFAULT_WEIGHTS } from '../shared/weights.ts';
 import { aiScript } from './settings-page/script/ai.ts';
 import { avatarScript } from './settings-page/script/avatar.ts';
@@ -52,6 +53,7 @@ export const settingsScript = [
     physics: DEFAULT_PHYSICS,
     font: DEFAULT_FONT,
     weights: DEFAULT_WEIGHTS,
+    roam: DEFAULT_ROAM_CONFIG,
     powerContextProviderId: POWERCONTEXT_MEMORY_ID,
   }),
   widgetsScript(),
