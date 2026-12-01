@@ -2,6 +2,17 @@
 
 All notable changes to **米饭桌宠（Mifan Desktop Pet）** are documented in this file.
 
+## [1.2.1] - 2026-12-01
+
+### Added
+
+- **DeepSeek 官方服务端联网搜索（独立模式）**：
+  - 在 `standalone-ai.json` 中新增 `webSearch` 配置（默认 `true`，兼容旧配置自动补齐默认值），并在设置页 **「模型连接」** 卡片新增 **「开启对话联网搜索（DeepSeek 官方）」** 开关及动态说明。
+  - 仅在交互对话路径且使用 DeepSeek 官方端点时附带 `deepseek_web_search` 服务端工具并注入联网引导提示（`deepseek-flash` / `deepseek-chat` 自动显式关闭思考以免耗尽输出预算，`deepseek-reasoner` 保障输出上限）；碎碎念、梦话、连接测试及 DSH 模式均不触发，且服务端返回 HTTP 400 时自动回落为普通流式对话。
+- **Antigravity（反重力）全局生命周期 Hook 支持**：
+  - 改造 `scripts/agent-hook.mjs` 新增 `--antigravity` 模式，兼容 Antigravity `camelCase` 生命周期载荷（`SessionStart` / `PreInvocation` / `PostToolUse` / `PostInvocation` / `Stop`），支持工具动作中文映射、多步工具循环防抖、`USER_CANCELED` 清理回空闲及标准 `{}` stdout 契约，同时保持原有 Claude / Codex `snake_case` 完全兼容。
+  - 新增 `scripts/install-antigravity-hook.mjs`（支持 `--dry-run` / `--uninstall` / `--target`）一键安全合并写入 `~/.gemini/config/hooks.json` 并自动备份，刻意不挂接 `PreToolUse` 以免影响用户原有工具审批策略；配套补全 `scripts/tests/agent-hook.test.mjs` 单元测试。
+
 ## [1.2.0] - 2026-11-30
 
 ### Added

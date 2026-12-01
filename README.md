@@ -230,7 +230,7 @@
 
 在桌面右键米饭（或 `Cmd + 左键` / 右键 → **「打开米饭设置」**）即可打开纯本地设置面板，所有配置与 API 密钥仅保存在本机 `~/.dsh/dsh-pet/`：
 
-- **对话模型连接**：原生支持 **OpenAI 兼容**、**Anthropic 兼容**、**DeepSeek 官方**、**opencode Go** 与 **commandcode**；支持一键拉取模型列表与连接自检。
+- **对话模型连接**：原生支持 **OpenAI 兼容**、**Anthropic 兼容**、**DeepSeek 官方**、**opencode Go** 与 **commandcode**；支持一键拉取模型列表与连接自检。选中 **DeepSeek 官方** 时默认开启设置页 **「开启对话联网搜索（DeepSeek 官方）」** 开关（可查任意城市天气预报与实时资料，碎碎念与连接测试不触发）。
 - **语音播报（TTS）**：内置微软 **Edge 免费中文音色**（晓伊 / 晓晓 / 云希 / 云健）及 DeepSeek TTS，设置页语音卡片新增 **「试听当前音色」** 按钮（注意 Edge 仅提供语音合成，不含语音识别）。
 - **语音识别（ASR · 双协议）**：同时支持标准 `/v1/audio/transcriptions`（SiliconFlow、Groq、OpenAI Whisper 等）与 `chat-audio` 纯音频 `/v1/chat/completions`（如小米 MiMo 官方/Token Plan `mimo-v2.5-asr`），内置 6 项一键预设、严格 API Key 跨站隔离、真实中文语音探针 `asr-probe.wav`（「你好米饭」）连通性测试及 macOS 麦克风权限引导。
 
@@ -265,7 +265,7 @@ node scripts/agent-hook.mjs error "编译报错需要看看"
 node scripts/agent-hook.mjs clear
 ```
 
-- 支持通过标准输入解析 Codex / Claude / Antigravity Hooks（`UserPromptSubmit` / `PreToolUse` / `PostToolUse` / `Notification` / `Stop`）JSON 事件，可使用可选助手 `node scripts/install-codex-hook.mjs`（同样不改 `config.toml`）。桌面未启动或超时时自动以退出码 `0` 静默返回，绝不阻塞主流程。
+- 支持通过标准输入解析 Codex / Claude / Antigravity Hooks（`UserPromptSubmit` / `PreToolUse` / `PostToolUse` / `Notification` / `Stop`，以及 Antigravity `camelCase` 生命周期 `PreInvocation` / `PostToolUse` / `PostInvocation` / `Stop`）JSON 事件，可使用可选助手 `node scripts/install-codex-hook.mjs`（同样不改 `config.toml`）或 `node scripts/install-antigravity-hook.mjs` 一键接入 Antigravity 全局 `~/.gemini/config/hooks.json`。桌面未启动或超时时自动以退出码 `0` 静默返回，绝不阻塞主流程。
 
 ---
 
