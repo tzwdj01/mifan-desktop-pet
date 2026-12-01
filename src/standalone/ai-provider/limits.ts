@@ -34,5 +34,6 @@ export const inputSchema = z.object({
   model: z.string().max(200),
   system: z.string().max(MAX_INPUT_CHARS).optional(),
   messages: z.array(messageSchema).min(1).max(64),
+  allowWebSearch: z.boolean().optional(),
   signal: z.custom<AbortSignal>((value) => value instanceof AbortSignal).optional(),
 });

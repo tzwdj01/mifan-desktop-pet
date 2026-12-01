@@ -23,6 +23,21 @@ export interface AiTextMessage {
 export interface AiRequest {
   system: string;
   messages: AiTextMessage[];
+  /** 仅交互对话路径置 true；碎碎念与连接测试保持缺省/false。 */
+  allowWebSearch?: boolean;
+}
+
+/** 开启 DeepSeek 联网搜索时注入的系统提示：避免猫咪人设或天气缺省交代拒绝联网查询。 */
+export const DEEPSEEK_WEB_SEARCH_HINT =
+  '【联网搜索】你已开启联网搜索工具。当主人询问天气预报、新闻、实时数据或百科资料时，不要以不会上网为由拒绝，请主动联网查询准确结果，再用你自己的简短口吻回答（查资料时可适当放宽字数限制以说清要点）。';
+
+/** 判断当前独立配置是否满足启用 DeepSeek 官方服务端联网搜索的条件。 */
+export function supportsDeepseekWebSearch(settings: Readonly<StandaloneAiSettings>): boolean {
+  return (
+    settings.webSearch === true &&
+    settings.protocol === 'openai-compatible' &&
+    sameEndpoint(settings.baseUrl, 'https://api.deepseek.com')
+  );
 }
 /** 传输事件：只有文本增量与拒绝标记。 */
 export type AiTransportEvent = { text?: string; refusal?: boolean };
@@ -100,6 +115,13 @@ export function isolatedFetch(settings: Readonly<StandaloneAiSettings>, fetcher:
   };
 }
 
+function buildOpenAiMessages(
+  system: string,
+  messages: readonly AiTextMessage[],
+): OpenAI.Chat.Completions.ChatCompletionMessageParam[] {
+  return [...(system ? [{ role: 'system' as const, content: system }] : []), ...messages];
+}
+
 /**
  * 按协议调用官方 SDK，产出文本增量与拒绝事件。
  * @param settings - 成品配置。
@@ -127,14 +149,38 @@ export async function* sdkTextStream(
   };
   if (settings.protocol === 'openai-compatible') {
     const client = new OpenAI({ ...shared, organization: null, project: null, webhookSecret: null });
-    const messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
-      ...(request.system ? [{ role: 'system' as const, content: request.system }] : []),
-      ...request.messages,
-    ];
-    const stream = await client.chat.completions.create(
-      { model: settings.model, messages, stream: true, max_tokens: settings.maxTokens, n: 1 },
-      { signal },
-    );
+    const enableDeepseekSearch = Boolean(request.allowWebSearch) && supportsDeepseekWebSearch(settings);
+    const plainParams: OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming = {
+      model: settings.model,
+      messages: buildOpenAiMessages(request.system, request.messages),
+      stream: true,
+      max_tokens: settings.maxTokens,
+      n: 1,
+    };
+    let stream;
+    if (enableDeepseekSearch) {
+      const searchSystem = request.system ? `${request.system}\n${DEEPSEEK_WEB_SEARCH_HINT}` : DEEPSEEK_WEB_SEARCH_HINT;
+      const isReasoner = /reasoner/i.test(settings.model);
+      const searchParams = {
+        model: settings.model,
+        messages: buildOpenAiMessages(searchSystem, request.messages),
+        stream: true,
+        max_tokens: isReasoner ? Math.max(settings.maxTokens, 2048) : settings.maxTokens,
+        n: 1,
+        tools: [{ type: 'deepseek_web_search', name: 'deepseek_web_search' }],
+        // 非 reasoner 模型需显式关闭思考：实测 deepseek-flash 默认进深度思考搜索易耗尽 max_tokens
+        ...(isReasoner ? {} : { thinking: { type: 'disabled' } }),
+      } as unknown as OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming;
+      try {
+        stream = await client.chat.completions.create(searchParams, { signal });
+      } catch (error) {
+        if (!(error instanceof OpenAI.BadRequestError)) throw error;
+        // 服务端返回 HTTP 400（如部分模型不支持服务端工具）时回落到普通流式对话，保障对话不断。
+        stream = await client.chat.completions.create(plainParams, { signal });
+      }
+    } else {
+      stream = await client.chat.completions.create(plainParams, { signal });
+    }
     for await (const event of stream) {
       const delta = event.choices.find((choice) => choice.index === 0)?.delta;
       if (delta?.refusal) yield { refusal: true };

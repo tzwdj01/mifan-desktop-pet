@@ -88,6 +88,7 @@ const settingsSchema = z
       .strict()
       .optional(),
     clearAsrKey: z.boolean().optional(),
+    webSearch: z.boolean().optional(),
     automaticWhispers: z.boolean().optional(),
     whisperIntervalSec: z.number().int().min(60).max(86400).optional(),
     maxTokens: z.number().int().min(128).max(4096).optional(),
@@ -119,6 +120,7 @@ const publicNames = [
   'hasKey',
   'hasDeepseekKey',
   'asr',
+  'webSearch',
 ] as const;
 /** 过滤出可公开的设置字段。 */
 export function publicSettings(input: unknown): Record<string, unknown> {

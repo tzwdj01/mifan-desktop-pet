@@ -89,6 +89,16 @@ function paintServiceState() {
   if (balance) balance.disabled = currentService === CUSTOM_SERVICE_ID;
 }
 
+/** 联网搜索说明随所选服务商动态更新：仅 DeepSeek 官方生效。 */
+function updateWebSearchHint() {
+  const note = byId('web-search-note');
+  if (!note) return;
+  note.textContent =
+    currentService === 'deepseek-official'
+      ? '当前服务商为 DeepSeek 官方，与米饭对话时将自动启用服务端联网搜索，可查任意城市天气预报与实时资料（碎碎念与连接测试不触发）。'
+      : '当前服务商为「' + serviceInfo(currentService).label + '」，联网搜索暂不生效；切换回「DeepSeek 官方」时自动生效。';
+}
+
 /** 用读到的设置整份刷新面板。 */
 function populateAi(data) {
   if (Array.isArray(data.services) && data.services.length) {
@@ -115,6 +125,9 @@ function populateAi(data) {
   if (serviceSelect) serviceSelect.setValue(currentService);
   applyProfile(currentService);
   paintServiceState();
+  const webSearchBox = byId('web-search');
+  if (webSearchBox) webSearchBox.checked = data.webSearch === true;
+  updateWebSearchHint();
   byId('deepseek-key-state').textContent = data.hasDeepseekKey ? '已保存 · 不回显' : '尚未设置';
   byId('deepseek-key-actions').hidden = data.hasDeepseekKey !== true;
   byId('deepseekApiKey').value = '';
@@ -184,6 +197,7 @@ function onServicePicked(id) {
   // 上一家拉到过的候选不能拿去配这一家。
   forgetModelOptions();
   paintServiceState();
+  updateWebSearchHint();
   const result = byId('balance-result');
   if (result) {
     result.className = 'status';
@@ -345,6 +359,7 @@ function wireSave(form, save, status) {
       keys: keys,
       profiles: profiles,
       deepseekApiKey: byId('deepseekApiKey').value,
+      webSearch: byId('web-search').checked === true,
       asr: {
         enabled: byId('asr-enabled').checked === true,
         protocol: asrProtocolSelect ? asrProtocolSelect.getValue() : 'transcriptions',
@@ -442,6 +457,12 @@ function wireAiPanel() {
   wireTest(byId('test-btn'), byId('test-result'));
   wireBalanceQuery();
   wireAsrActions(status);
+  const webSearchBox = byId('web-search');
+  if (webSearchBox) {
+    webSearchBox.addEventListener('change', () => {
+      if (typeof markDirty === 'function') markDirty(true);
+    });
+  }
   wireSave(byId('settings'), byId('save'), status);
 }
 `;

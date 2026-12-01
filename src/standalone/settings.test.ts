@@ -240,6 +240,7 @@ async function setupPage(): Promise<Page> {
           ],
           savedKeys: clearing ? [] : ['DEEPSEEK_API_KEY'],
           hasKey: !clearing,
+          webSearch: true,
           asr: {
             enabled: true,
             protocol: 'transcriptions',
@@ -553,4 +554,32 @@ test('OpenAI 兼容 ASR UI：支持填入对话地址、测试连接、保存与
   assert.equal(page.lastAiBody().clearAsrKey, true);
   assert.equal(page.element('asr-key-state').textContent, '尚未设置');
   assert.equal(page.element('asr-key-actions').hidden, true);
+});
+
+test('DeepSeek 联网搜索配置校验、白名单放行与 UI 开关交互', async () => {
+  assert.equal(validateSettings({ webSearch: false }).webSearch, false);
+  assert.equal(publicSettings({ webSearch: true, apiKey: 'secret' }).webSearch, true);
+  assert.equal('apiKey' in publicSettings({ webSearch: true, apiKey: 'secret' }), false);
+
+  const page = await setupPage();
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  await settle();
+
+  assert.equal(page.element('web-search').checked, true);
+  assert.match(page.element('web-search-note').textContent, /DeepSeek 官方/);
+
+  // 切换服务商到「自定义」时，说明提示随之切为当前服务商暂不生效
+  const serviceRoot = page.element('service-host').children[0] as FakeNode;
+  serviceRoot.children[0].listeners.click();
+  const serviceMenu = page.body.children.filter((kid) => kid.className === 'selectMenu').pop() as FakeNode;
+  serviceMenu.children[0].listeners.click();
+  assert.match(page.element('web-search-note').textContent, /暂不生效/);
+
+  // 取消勾选后触发 change 标脏，保存提交 webSearch: false
+  page.element('web-search').checked = false;
+  await page.element('web-search').listeners.change();
+  assert.equal(page.element('dirty').hidden, false);
+  await page.element('settings').listeners.submit({ preventDefault() {} });
+  await settle();
+  assert.equal(page.lastAiBody().webSearch, false);
 });

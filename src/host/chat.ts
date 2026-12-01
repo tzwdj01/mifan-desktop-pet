@@ -220,6 +220,8 @@ async function generateWith(ctx: { llm?: unknown }, once: GenerateOnce): Promise
     temperature: 1,
     // 统一关闭深度思考：闲聊对话不需要推理（与碎碎念同一约束；仅模型声明支持时传）
     ...(supportsOff ? { reasoningEffort: ReasoningEffortId('off') } : {}),
+    // 独立模式对话允许按设置启用服务端联网搜索（DSH 模式与碎碎念绝不附带此字段）
+    ...(sel.provider === 'standalone' ? { allowWebSearch: true } : {}),
     signal: deadline,
   };
 

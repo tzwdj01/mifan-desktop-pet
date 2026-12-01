@@ -48,7 +48,14 @@ export function parseRequest(options: unknown, model: string): { request: AiRequ
   ) {
     throw new Error('Standalone AI input is empty or exceeds limits.');
   }
-  return { request: { system, messages }, signal: data.signal };
+  return {
+    request: {
+      system,
+      messages,
+      ...(data.allowWebSearch ? { allowWebSearch: true } : {}),
+    },
+    signal: data.signal,
+  };
 }
 
 /** 让等待中的读取也能响应取消。 */

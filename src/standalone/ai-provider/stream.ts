@@ -6,7 +6,13 @@
  * 必须始终成立：同一时刻只有一个在途请求；返回或抛错前一定释放控制器并关闭传输。
  * @module dsh-pet/src/standalone/ai-provider/stream
  */
-import { isAuthenticationFailure, isRateLimitFailure, sdkTextStream, type AiTransportEvent } from '../ai-transport.ts';
+import {
+  isAuthenticationFailure,
+  isRateLimitFailure,
+  sdkTextStream,
+  supportsDeepseekWebSearch,
+  type AiTransportEvent,
+} from '../ai-transport.ts';
 import { MAX_EVENTS, MAX_OUTPUT_CHARS } from './limits.ts';
 import { abortable, parseRequest } from './request.ts';
 import type { AiRuntime } from './types.ts';
@@ -54,6 +60,9 @@ export function createTextStream(
     if (runtime.active) throw new Error('Standalone AI is busy. Please wait.');
     const controller = new AbortController();
     runtime.active = controller;
+    if (request.allowWebSearch && supportsDeepseekWebSearch(settings)) {
+      runtime.logger.info(`Standalone AI chat webSearch=on provider=deepseek-official model=${settings.model}`);
+    }
     const abort = () => controller.abort();
     callerSignal?.addEventListener('abort', abort, { once: true });
     const timer = setTimeout(abort, settings.timeoutMs);

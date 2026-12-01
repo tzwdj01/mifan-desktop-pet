@@ -354,6 +354,26 @@ test('旧版 standalone-ai.json 中 MiMo ASR 无 protocol 字段时自动推导�
     const store = createAiConfig(home);
     assert.equal(store.current().asr.protocol, 'chat-audio');
     assert.equal(store.publicSettings().asr.protocol, 'chat-audio');
+    assert.equal(store.current().webSearch, true);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('webSearch 默认开启，支持切换保存并兼容旧配置文件', async () => {
+  assert.equal(DEFAULT_AI_SETTINGS.webSearch, true);
+  const home = mkdtempSync(join(tmpdir(), 'pet-ai-web-search-'));
+  try {
+    const store = createAiConfig(home);
+    assert.equal(store.publicSettings().webSearch, true);
+
+    const disabled = await store.save({ webSearch: false });
+    assert.equal(disabled.webSearch, false);
+    assert.equal(createAiConfig(home).current().webSearch, false);
+
+    const enabled = await store.save({ webSearch: true });
+    assert.equal(enabled.webSearch, true);
+    assert.equal(createAiConfig(home).current().webSearch, true);
   } finally {
     rmSync(home, { recursive: true, force: true });
   }

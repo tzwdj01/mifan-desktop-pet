@@ -76,6 +76,8 @@ interface StoredAiSettings {
   deepseekApiKey: string;
   /** OpenAI 兼容语音识别配置。 */
   asr: StoredAsrSettings;
+  /** 对话时是否开启 DeepSeek 服务端联网搜索。 */
+  webSearch: boolean;
   automaticWhispers: boolean;
   whisperIntervalSec: number;
   /** 兼容旧配置文件的遗留字段，恒为 true；旧文件里的 false 读入后即被覆盖。 */
@@ -120,6 +122,8 @@ export interface StandaloneAiPublicSettings {
   hasDeepseekKey: boolean;
   /** 独立版 OpenAI 兼容语音识别配置视图（密钥只暴露 hasKey）。 */
   asr: StandaloneAsrPublicSettings;
+  /** 对话时是否开启 DeepSeek 服务端联网搜索。 */
+  webSearch: boolean;
   /** 已保存密钥的键名，用于在切换服务商时显示各自的状态。 */
   savedKeys: KeyName[];
 }
@@ -159,6 +163,7 @@ const DEFAULT_STORED: Readonly<StoredAiSettings> = Object.freeze({
   timeoutMs: 30_000,
   deepseekApiKey: '',
   asr: { ...DEFAULT_ASR },
+  webSearch: true,
   automaticWhispers: false,
   whisperIntervalSec: 300,
   enabled: true,
@@ -279,6 +284,7 @@ const persistedSchema = z
     timeoutMs: z.number().int().min(1000).max(60_000),
     deepseekApiKey: secret,
     asr: asrStoredSchema,
+    webSearch: z.boolean(),
     automaticWhispers: z.boolean(),
     whisperIntervalSec: z.number().int().min(60).max(86400),
     enabled: z.boolean(),
@@ -295,6 +301,7 @@ const patchSchema = z
     timeoutMs: z.number().int().min(1000).max(60_000).optional(),
     deepseekApiKey: secret.optional(),
     asr: asrPatchSchema.optional(),
+    webSearch: z.boolean().optional(),
     automaticWhispers: z.boolean().optional(),
     whisperIntervalSec: z.number().int().min(60).max(86400).optional(),
     clearKey: z.boolean().optional(),
@@ -412,6 +419,7 @@ export function validateSettings(input: unknown, previous: Readonly<StandaloneAi
       timeoutMs: values.timeoutMs ?? previous.timeoutMs,
       deepseekApiKey,
       asr,
+      webSearch: values.webSearch ?? previous.webSearch,
       automaticWhispers: values.automaticWhispers ?? previous.automaticWhispers,
       whisperIntervalSec: values.whisperIntervalSec ?? previous.whisperIntervalSec,
       enabled: true,

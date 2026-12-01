@@ -529,3 +529,108 @@ test('asrConfig 与 testAsrConnection：asr.baseUrl 非空时绝不借用对话�
     },
   );
 });
+
+test('DeepSeek 官方对话按条件开启服务端联网搜索，并在 400 时优雅回落', async () => {
+  const capturedBodies: Array<Record<string, unknown>> = [];
+  let rejectWith400Once = false;
+
+  await fixture(
+    async (ai) => {
+      const dsChat = async (model: string, allowWebSearch?: boolean) =>
+        await collect(
+          ai.stream({
+            ...options,
+            model,
+            ...(allowWebSearch ? { allowWebSearch: true } : {}),
+          }),
+        );
+
+      // 1. DeepSeek 官方 + webSearch=true + allowWebSearch=true (deepseek-flash) -> 带 tools 与 thinking:disabled
+      await ai.saveSettings({
+        service: 'deepseek-official',
+        webSearch: true,
+        keys: { DEEPSEEK_API_KEY: 'ds-search-secret' },
+        profiles: {
+          'deepseek-official': {
+            protocol: 'openai-compatible',
+            baseUrl: 'https://api.deepseek.com',
+            model: 'deepseek-flash',
+          },
+        },
+      });
+      assert.equal(await dsChat('deepseek-flash', true), 'search-ok');
+      const flashBody = capturedBodies[capturedBodies.length - 1]!;
+      assert.deepEqual(flashBody.tools, [{ type: 'deepseek_web_search', name: 'deepseek_web_search' }]);
+      assert.deepEqual(flashBody.thinking, { type: 'disabled' });
+      const flashMessages = flashBody.messages as Array<{ role: string; content: string }>;
+      assert.match(flashMessages[0].content, /【联网搜索】/);
+
+      // 2. 不传 allowWebSearch（如碎碎念）-> 不带 tools 与 thinking
+      assert.equal(await dsChat('deepseek-flash', false), 'search-ok');
+      const whisperBody = capturedBodies[capturedBodies.length - 1]!;
+      assert.equal('tools' in whisperBody, false);
+      assert.equal('thinking' in whisperBody, false);
+
+      // 3. deepseek-reasoner -> 带 tools、不带 thinking，且 max_tokens >= 2048
+      await ai.saveSettings({
+        profiles: {
+          'deepseek-official': {
+            protocol: 'openai-compatible',
+            baseUrl: 'https://api.deepseek.com',
+            model: 'deepseek-reasoner',
+          },
+        },
+      });
+      assert.equal(await dsChat('deepseek-reasoner', true), 'search-ok');
+      const reasonerBody = capturedBodies[capturedBodies.length - 1]!;
+      assert.deepEqual(reasonerBody.tools, [{ type: 'deepseek_web_search', name: 'deepseek_web_search' }]);
+      assert.equal('thinking' in reasonerBody, false);
+      assert.ok(Number(reasonerBody.max_tokens) >= 2048);
+
+      // 4. 关闭 webSearch -> 即使 allowWebSearch=true 也不带 tools
+      await ai.saveSettings({ webSearch: false });
+      assert.equal(await dsChat('deepseek-reasoner', true), 'search-ok');
+      const disabledBody = capturedBodies[capturedBodies.length - 1]!;
+      assert.equal('tools' in disabledBody, false);
+
+      // 5. 非 DeepSeek 端点即使 webSearch=true + allowWebSearch=true 也不带 tools
+      await ai.saveSettings({ service: 'custom', webSearch: true });
+      assert.equal(await dsChat('test-model', true), 'search-ok');
+      const customBody = capturedBodies[capturedBodies.length - 1]!;
+      assert.equal('tools' in customBody, false);
+
+      // 6. 服务端返回 HTTP 400（不支持 deepseek_web_search）-> 自动回落为普通请求并正常返回
+      await ai.saveSettings({
+        service: 'deepseek-official',
+        webSearch: true,
+        profiles: {
+          'deepseek-official': {
+            protocol: 'openai-compatible',
+            baseUrl: 'https://api.deepseek.com',
+            model: 'deepseek-flash',
+          },
+        },
+      });
+      rejectWith400Once = true;
+      const before = capturedBodies.length;
+      assert.equal(await dsChat('deepseek-flash', true), 'search-ok');
+      assert.equal(capturedBodies.length, before + 2);
+      assert.ok('tools' in capturedBodies[before]);
+      assert.equal('tools' in capturedBodies[before + 1], false);
+      assert.equal('thinking' in capturedBodies[before + 1], false);
+      const fallbackSys = (capturedBodies[before + 1].messages as Array<{ role: string; content: string }>)[0].content;
+      assert.equal(fallbackSys, 'system');
+    },
+    async (_url, init) => {
+      capturedBodies.push(JSON.parse(String(init?.body)));
+      if (rejectWith400Once) {
+        rejectWith400Once = false;
+        return new Response(JSON.stringify({ error: { message: 'unknown tool type deepseek_web_search' } }), {
+          status: 400,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return openAiResponse('search-ok');
+    },
+  );
+});
