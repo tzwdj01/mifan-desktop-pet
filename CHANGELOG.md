@@ -2,6 +2,14 @@
 
 All notable changes to **米饭桌宠（Mifan Desktop Pet）** are documented in this file.
 
+## [1.2.2] - 2026-12-01
+
+### Fixed
+
+- **DeepSeek 联网搜索触发可靠性与日志遥测**：
+  - 修复 `deepseek-flash` 在存在既往拒答/闲聊历史时因强制传入 `thinking: { type: 'disabled' }` 导致跳过 `deepseek_web_search`（口头敷衍或未真实检索）的问题，改用保留原生深度思考搜索并将联网请求 `max_tokens` 下限提升至 `4096`。
+  - 强化 `DEEPSEEK_WEB_SEARCH_HINT` 系统提示词约束，并在独立模式流式输出日志中记录实际触发的 `toolCalls` 次数、检索关键词 `queries` 及 `fallback` 回落状态。
+
 ## [1.2.1] - 2026-12-01
 
 ### Added
