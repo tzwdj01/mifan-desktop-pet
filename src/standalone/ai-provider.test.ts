@@ -617,17 +617,23 @@ test('DeepSeek 官方对话按条件开启服务端联网搜索，并在 400 时
     assert.ok(Number(flashBody.max_tokens) >= 4096);
     const flashMessages = flashBody.messages as Array<{ role: string; content: string }>;
     assert.match(flashMessages[0].content, /deepseek_web_search/);
+    const flashLastUser = flashMessages[flashMessages.length - 1]!;
+    assert.equal(flashLastUser.role, 'user');
+    assert.match(flashLastUser.content, /\[系统联网核查\]/);
+    assert.match(flashLastUser.content, /deepseek_web_search/);
     const doneLog1 = infoLogs.filter((l) => l.includes('webSearch=done')).pop() ?? '';
     assert.match(doneLog1, /toolCalls=1/);
     assert.match(doneLog1, /fallback=false/);
     assert.match(doneLog1, /queries=.*英伟达 股价/);
 
-    // 2. 不传 allowWebSearch（如碎碎念）-> 不带 tools 与 thinking，且保持 max_tokens=1024
+    // 2. 不传 allowWebSearch（如碎碎念）-> 不带 tools 与 thinking，且保持 max_tokens=1024 与原 user 内容
     assert.equal(await dsChat('deepseek-flash', false), 'search-ok');
     const whisperBody = capturedBodies[capturedBodies.length - 1]!;
     assert.equal('tools' in whisperBody, false);
     assert.equal('thinking' in whisperBody, false);
     assert.equal(whisperBody.max_tokens, 1024);
+    const whisperMsgs = whisperBody.messages as Array<{ role: string; content: string }>;
+    assert.equal(whisperMsgs[whisperMsgs.length - 1]!.content, 'hello');
 
     // 3. deepseek-reasoner -> 带 tools、不带 thinking，且 max_tokens >= 4096
     await ai.saveSettings({
@@ -645,21 +651,25 @@ test('DeepSeek 官方对话按条件开启服务端联网搜索，并在 400 时
     assert.equal('thinking' in reasonerBody, false);
     assert.ok(Number(reasonerBody.max_tokens) >= 4096);
 
-    // 4. 关闭 webSearch -> 即使 allowWebSearch=true 也不带 tools，max_tokens=1024
+    // 4. 关闭 webSearch -> 即使 allowWebSearch=true 也不带 tools，max_tokens=1024，且 user 无核查尾注
     await ai.saveSettings({ webSearch: false });
     assert.equal(await dsChat('deepseek-reasoner', true), 'search-ok');
     const disabledBody = capturedBodies[capturedBodies.length - 1]!;
     assert.equal('tools' in disabledBody, false);
     assert.equal(disabledBody.max_tokens, 1024);
+    const disabledMsgs = disabledBody.messages as Array<{ role: string; content: string }>;
+    assert.equal(disabledMsgs[disabledMsgs.length - 1]!.content, 'hello');
 
-    // 5. 非 DeepSeek 端点即使 webSearch=true + allowWebSearch=true 也不带 tools，max_tokens=1024
+    // 5. 非 DeepSeek 端点即使 webSearch=true + allowWebSearch=true 也不带 tools，max_tokens=1024，且 user 无核查尾注
     await ai.saveSettings({ service: 'custom', webSearch: true });
     assert.equal(await dsChat('test-model', true), 'search-ok');
     const customBody = capturedBodies[capturedBodies.length - 1]!;
     assert.equal('tools' in customBody, false);
     assert.equal(customBody.max_tokens, 1024);
+    const customMsgs = customBody.messages as Array<{ role: string; content: string }>;
+    assert.equal(customMsgs[customMsgs.length - 1]!.content, 'hello');
 
-    // 6. 服务端返回 HTTP 400（不支持 deepseek_web_search）-> 自动回落为普通请求并记录 fallback=true
+    // 6. 服务端返回 HTTP 400（不支持 deepseek_web_search）-> 自动回落为普通请求（原 sys 与原 user）并记录 fallback=true
     await ai.saveSettings({
       service: 'deepseek-official',
       webSearch: true,
@@ -679,8 +689,9 @@ test('DeepSeek 官方对话按条件开启服务端联网搜索，并在 400 时
     assert.equal('tools' in capturedBodies[before + 1], false);
     assert.equal('thinking' in capturedBodies[before + 1], false);
     assert.equal(capturedBodies[before + 1].max_tokens, 1024);
-    const fallbackSys = (capturedBodies[before + 1].messages as Array<{ role: string; content: string }>)[0].content;
-    assert.equal(fallbackSys, 'system');
+    const fallbackMsgs = capturedBodies[before + 1].messages as Array<{ role: string; content: string }>;
+    assert.equal(fallbackMsgs[0].content, 'system');
+    assert.equal(fallbackMsgs[fallbackMsgs.length - 1]!.content, 'hello');
     const doneLogFallback = infoLogs.filter((l) => l.includes('webSearch=done')).pop() ?? '';
     assert.match(doneLogFallback, /fallback=true/);
     assert.ok(warnLogs.some((l) => l.includes('webSearch=fallback')));

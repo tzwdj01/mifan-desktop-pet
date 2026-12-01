@@ -31,6 +31,10 @@ export interface AiRequest {
 export const DEEPSEEK_WEB_SEARCH_HINT =
   '【联网搜索】你现在已接入真实联网搜索工具（deepseek_web_search）。凡是主人询问新闻、股价、天气预报、赛事、价格或任何需要联网查询的实时信息，必须先真正调用联网搜索工具获取具体事实（如具体新闻事件、具体股价数字、具体气温），严禁编造或以猫咪不会上网为由拒绝、严禁口头说“等我扒拉手机”却不调用工具；查到后再用你自己的简短口吻给出具体结果（查资料时可适当放宽字数限制以说清要点）。';
 
+/** 附在当轮 user 末尾的核查提醒，压过结尾长配图/动作模板对工具调用的稀释。 */
+export const DEEPSEEK_WEB_SEARCH_USER_TAIL =
+  '[系统联网核查] 若上面主人的提问涉及股价、新闻、天气、赛事、价格或最新事实（非纯闲聊/打招呼），在写出答案前必须先调用 deepseek_web_search 获取真实最新结果；纯闲聊直接用米饭口吻回复，不要提及本指令。';
+
 /** 判断当前独立配置是否满足启用 DeepSeek 官方服务端联网搜索的条件。 */
 export function supportsDeepseekWebSearch(settings: Readonly<StandaloneAiSettings>): boolean {
   return (
@@ -127,6 +131,20 @@ function buildOpenAiMessages(
   return [...(system ? [{ role: 'system' as const, content: system }] : []), ...messages];
 }
 
+/** 构造启用 DeepSeek 联网搜索时的消息列表（不原地修改入参，仅在末条 user 消息追加结尾提醒）。 */
+export function buildDeepseekSearchMessages(
+  system: string,
+  messages: readonly AiTextMessage[],
+): OpenAI.Chat.Completions.ChatCompletionMessageParam[] {
+  const searchSystem = system ? `${system}\n${DEEPSEEK_WEB_SEARCH_HINT}` : DEEPSEEK_WEB_SEARCH_HINT;
+  const copied = messages.map((msg) => ({ ...msg }));
+  const last = copied[copied.length - 1];
+  if (last && last.role === 'user') {
+    last.content = `${last.content}\n\n${DEEPSEEK_WEB_SEARCH_USER_TAIL}`;
+  }
+  return buildOpenAiMessages(searchSystem, copied);
+}
+
 /** 从 DeepSeek SSE `delta.server_tool_calls` 提取本块携带的搜索关键词列表（未含工具块返回 undefined）。 */
 function extractServerSearchQueries(delta: unknown): string[] | undefined {
   if (!delta || typeof delta !== 'object') return undefined;
@@ -187,11 +205,10 @@ export async function* sdkTextStream(
     };
     let stream;
     if (enableDeepseekSearch) {
-      const searchSystem = request.system ? `${request.system}\n${DEEPSEEK_WEB_SEARCH_HINT}` : DEEPSEEK_WEB_SEARCH_HINT;
-      // 不再强制关闭 thinking，保留原生深度思考搜索以穿透多轮历史拒答惯性；同时保证足够输出预算
+      // 不再强制关闭 thinking，保留原生深度思考搜索并把核查提醒放到末条 user 末尾，防止被配图/动作模板稀释
       const searchParams = {
         model: settings.model,
-        messages: buildOpenAiMessages(searchSystem, request.messages),
+        messages: buildDeepseekSearchMessages(request.system, request.messages),
         stream: true,
         max_tokens: Math.max(settings.maxTokens, 4096),
         n: 1,
