@@ -27,9 +27,9 @@ export interface AiRequest {
   allowWebSearch?: boolean;
 }
 
-/** 开启 DeepSeek 联网搜索时注入的系统提示：避免猫咪人设或天气缺省交代拒绝联网查询。 */
+/** 开启 DeepSeek 联网搜索时注入的系统提示：避免猫咪人设或历史拒答惯性跳过真实检索。 */
 export const DEEPSEEK_WEB_SEARCH_HINT =
-  '【联网搜索】你已开启联网搜索工具。当主人询问天气预报、新闻、实时数据或百科资料时，不要以不会上网为由拒绝，请主动联网查询准确结果，再用你自己的简短口吻回答（查资料时可适当放宽字数限制以说清要点）。';
+  '【联网搜索】你现在已接入真实联网搜索工具（deepseek_web_search）。凡是主人询问新闻、股价、天气预报、赛事、价格或任何需要联网查询的实时信息，必须先真正调用联网搜索工具获取具体事实（如具体新闻事件、具体股价数字、具体气温），严禁编造或以猫咪不会上网为由拒绝、严禁口头说“等我扒拉手机”却不调用工具；查到后再用你自己的简短口吻给出具体结果（查资料时可适当放宽字数限制以说清要点）。';
 
 /** 判断当前独立配置是否满足启用 DeepSeek 官方服务端联网搜索的条件。 */
 export function supportsDeepseekWebSearch(settings: Readonly<StandaloneAiSettings>): boolean {
@@ -39,8 +39,13 @@ export function supportsDeepseekWebSearch(settings: Readonly<StandaloneAiSetting
     sameEndpoint(settings.baseUrl, 'https://api.deepseek.com')
   );
 }
-/** 传输事件：只有文本增量与拒绝标记。 */
-export type AiTransportEvent = { text?: string; refusal?: boolean };
+/** 传输事件：文本增量、拒绝标记，以及 DeepSeek 服务端联网检索遥测。 */
+export type AiTransportEvent = {
+  text?: string;
+  refusal?: boolean;
+  searchQueries?: string[];
+  webSearchFallback?: boolean;
+};
 /** SDK 的静默 logger，避免把请求细节写进日志。 */
 const quiet = { debug() {}, info() {}, warn() {}, error() {} };
 
@@ -122,6 +127,29 @@ function buildOpenAiMessages(
   return [...(system ? [{ role: 'system' as const, content: system }] : []), ...messages];
 }
 
+/** 从 DeepSeek SSE `delta.server_tool_calls` 提取本块携带的搜索关键词列表（未含工具块返回 undefined）。 */
+function extractServerSearchQueries(delta: unknown): string[] | undefined {
+  if (!delta || typeof delta !== 'object') return undefined;
+  const rawCalls = (delta as { server_tool_calls?: unknown }).server_tool_calls;
+  if (!Array.isArray(rawCalls) || rawCalls.length === 0) return undefined;
+  const queries: string[] = [];
+  let hasEntry = false;
+  for (const stc of rawCalls) {
+    if (!stc || typeof stc !== 'object') continue;
+    hasEntry = true;
+    const calls = (stc as { calls?: unknown }).calls;
+    if (!Array.isArray(calls)) continue;
+    for (const call of calls) {
+      const qList = (call as { action?: { queries?: unknown } } | null)?.action?.queries;
+      if (!Array.isArray(qList)) continue;
+      for (const q of qList) {
+        if (typeof q === 'string' && q.trim() !== '') queries.push(q.trim());
+      }
+    }
+  }
+  return hasEntry ? queries : undefined;
+}
+
 /**
  * 按协议调用官方 SDK，产出文本增量与拒绝事件。
  * @param settings - 成品配置。
@@ -160,22 +188,21 @@ export async function* sdkTextStream(
     let stream;
     if (enableDeepseekSearch) {
       const searchSystem = request.system ? `${request.system}\n${DEEPSEEK_WEB_SEARCH_HINT}` : DEEPSEEK_WEB_SEARCH_HINT;
-      const isReasoner = /reasoner/i.test(settings.model);
+      // 不再强制关闭 thinking，保留原生深度思考搜索以穿透多轮历史拒答惯性；同时保证足够输出预算
       const searchParams = {
         model: settings.model,
         messages: buildOpenAiMessages(searchSystem, request.messages),
         stream: true,
-        max_tokens: isReasoner ? Math.max(settings.maxTokens, 2048) : settings.maxTokens,
+        max_tokens: Math.max(settings.maxTokens, 4096),
         n: 1,
         tools: [{ type: 'deepseek_web_search', name: 'deepseek_web_search' }],
-        // 非 reasoner 模型需显式关闭思考：实测 deepseek-flash 默认进深度思考搜索易耗尽 max_tokens
-        ...(isReasoner ? {} : { thinking: { type: 'disabled' } }),
       } as unknown as OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming;
       try {
         stream = await client.chat.completions.create(searchParams, { signal });
       } catch (error) {
         if (!(error instanceof OpenAI.BadRequestError)) throw error;
         // 服务端返回 HTTP 400（如部分模型不支持服务端工具）时回落到普通流式对话，保障对话不断。
+        yield { webSearchFallback: true };
         stream = await client.chat.completions.create(plainParams, { signal });
       }
     } else {
@@ -183,6 +210,8 @@ export async function* sdkTextStream(
     }
     for await (const event of stream) {
       const delta = event.choices.find((choice) => choice.index === 0)?.delta;
+      const searchQueries = extractServerSearchQueries(delta);
+      if (searchQueries !== undefined) yield { searchQueries };
       if (delta?.refusal) yield { refusal: true };
       if (delta?.content) yield { text: delta.content };
     }

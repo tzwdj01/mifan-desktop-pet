@@ -60,15 +60,28 @@ export function createTextStream(
     if (runtime.active) throw new Error('Standalone AI is busy. Please wait.');
     const controller = new AbortController();
     runtime.active = controller;
-    if (request.allowWebSearch && supportsDeepseekWebSearch(settings)) {
+    const webSearchActive = Boolean(request.allowWebSearch) && supportsDeepseekWebSearch(settings);
+    if (webSearchActive) {
       runtime.logger.info(`Standalone AI chat webSearch=on provider=deepseek-official model=${settings.model}`);
     }
-    const abort = () => controller.abort();
-    callerSignal?.addEventListener('abort', abort, { once: true });
-    const timer = setTimeout(abort, settings.timeoutMs);
+    const callerAbort = () => controller.abort();
+    callerSignal?.addEventListener('abort', callerAbort, { once: true });
+    const timer = setTimeout(callerAbort, settings.timeoutMs);
     const iterator = sdkTextStream(settings, request, controller.signal, runtime.fetcher)[Symbol.asyncIterator]();
     let emitted = 0;
     let events = 0;
+    let searchToolCalls = 0;
+    const searchQueries: string[] = [];
+    let webSearchFallback = false;
+    let webSearchDoneLogged = false;
+    const logWebSearchSummary = (): void => {
+      if (!webSearchActive || webSearchDoneLogged) return;
+      webSearchDoneLogged = true;
+      const qSuffix = searchQueries.length > 0 ? ` queries=${JSON.stringify(searchQueries)}` : '';
+      runtime.logger.info(
+        `Standalone AI chat webSearch=done provider=deepseek-official model=${settings.model} toolCalls=${searchToolCalls} fallback=${webSearchFallback}${qSuffix}`,
+      );
+    };
     try {
       while (true) {
         const part: IteratorResult<AiTransportEvent> = await abortable(iterator.next(), controller.signal);
@@ -77,6 +90,19 @@ export function createTextStream(
         if (part.done) break;
         // 事件数也要有上限，防止对端用大量空块拖住进程。
         if (++events > MAX_EVENTS) throw new Error('Standalone AI response exceeds limits.');
+        if (part.value.webSearchFallback) {
+          webSearchFallback = true;
+          runtime.logger.warn(
+            `Standalone AI chat webSearch=fallback provider=deepseek-official model=${settings.model}`,
+          );
+        }
+        if (Array.isArray(part.value.searchQueries)) {
+          searchToolCalls += 1;
+          for (const q of part.value.searchQueries) {
+            if (searchQueries.length >= 8) break;
+            if (!searchQueries.includes(q)) searchQueries.push(q);
+          }
+        }
         if (part.value.refusal) throw new Error('Standalone AI could not answer this request.');
         const text = part.value.text;
         if (!text) continue;
@@ -84,12 +110,15 @@ export function createTextStream(
         if (emitted > MAX_OUTPUT_CHARS) throw new Error('Standalone AI response exceeds limits.');
         yield { type: 'text', text };
       }
+      logWebSearchSummary();
       if (emitted === 0) throw new Error('Standalone AI returned no text.');
     } catch (error) {
+      logWebSearchSummary();
       throw normalizeFailure(runtime, controller, error);
     } finally {
+      logWebSearchSummary();
       clearTimeout(timer);
-      callerSignal?.removeEventListener('abort', abort);
+      callerSignal?.removeEventListener('abort', callerAbort);
       controller.abort();
       if (runtime.active === controller) runtime.active = undefined;
       // return() 可能等待挂起的读取；只观察结果，绝不阻塞取消。
