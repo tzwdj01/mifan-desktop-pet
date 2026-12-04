@@ -2,6 +2,16 @@
 
 All notable changes to **米饭桌宠（Mifan Desktop Pet）** are documented in this file.
 
+## [1.3.2] - 2026-12-04
+
+### Added
+
+- **应用内增量热更新系统（含 Ed25519 离线验签与自动回滚底座）**：
+  - 引入不可变单文件引导层 `lib/app.js`（`src/app/bootstrap.ts`）与核心包 `lib/app-core.js`（`src/app/main.ts`）双段启动架构，统一所有宿主及桌面助手资源读取优先走热更覆写层并透明回落内置包；新版本启动异常或连续未健康就绪时自动回滚，手动安装新版安装包后自动清理旧覆写层。
+  - 集成零外部依赖 `MFPK` 增量分包与 `Ed25519` 离线清单验签（`src/host/hot-update/`），纯代码/UI 更新仅需下载约 2 MB 增量代码包，新增或修改素材仅按组下载变动资源包并在跨版本升级时继承未变动覆写层文件。
+  - 新增可选 GitHub Release **下载加速镜像开关与 HTTPS 前缀配置**（`updateMirrorEnabled` / `updateMirrorUrl`），镜像校验失败或不可达时自动回退 GitHub 直连；底层运行环境（Electron 主版本等）升级时自动提示前往下载全量包。
+  - 在设置页「版本与更新」卡片及桌宠更新提示气泡接入一键热更新、实时下载进度展示与一键重启激活流程，并在 GitHub Actions 发布流水线增加 `build-hot-update` 自动打包签名任务。
+
 ## [1.3.1] - 2026-12-04
 
 ### Fixed
