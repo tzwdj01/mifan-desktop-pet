@@ -206,6 +206,28 @@ Object.assign(PetSprite.prototype, {
     this.roamActiveGait = gait;
     if (!urgent) this.roamLastGait = gait.name;
     this.facing = plan.desiredFacing;
+    if (!urgent && (preservedChain === 0 || AREAS.length > 1)) {
+      console.log(
+        '[dsh-pet] roam pet=' +
+          this.pet.id +
+          ' gait=' +
+          anim +
+          ' facing=' +
+          plan.desiredFacing +
+          ' areas=' +
+          AREAS.length +
+          ' confine=' +
+          Boolean(this.confineToScreen) +
+          ' leg=' +
+          Math.round(plan.startX) +
+          ',' +
+          Math.round(plan.startY) +
+          '->' +
+          Math.round(plan.targetX) +
+          ',' +
+          Math.round(plan.targetY),
+      );
+    }
 
     const front = this.front === 0 ? this.videoA : this.videoB;
     const canReusePlaying =

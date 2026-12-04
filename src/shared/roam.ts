@@ -279,7 +279,7 @@ function pickWeightedGait(
 ): RoamGait {
   const weights = gaits.map((g) => {
     const base = typeof g.weight === 'number' && Number.isFinite(g.weight) && g.weight > 0 ? g.weight : 10;
-    return gaits.length > 1 && excludeAnim && g.name === excludeAnim ? base * 0.65 : base;
+    return gaits.length > 1 && excludeAnim && g.name === excludeAnim ? base * 0.15 : base;
   });
   const total = weights.reduce((s, w) => s + w, 0) || 1;
   let cursor = clamp(rng(), 0, 0.999999) * total;
@@ -531,6 +531,30 @@ function findAdjacentDisplays(areas: Rect[], panels: Rect[], currentIdx: number)
   return out;
 }
 
+function horizontalCrossSegmentValid(
+  cx: number,
+  cy: number,
+  tx: number,
+  ty: number,
+  neighbor: AdjacentDisplay,
+): boolean {
+  const dx = tx - cx;
+  if (Math.abs(dx) < 1) return false;
+  const t = (neighbor.seamCoord - cx) / dx;
+  if (t < 0 || t > 1) return false;
+  const ySeam = cy + (ty - cy) * t;
+  return ySeam >= neighbor.overlapMin + 4 && ySeam <= neighbor.overlapMax - 4;
+}
+
+function verticalCrossSegmentValid(cx: number, cy: number, tx: number, ty: number, neighbor: AdjacentDisplay): boolean {
+  const dy = ty - cy;
+  if (Math.abs(dy) < 1) return false;
+  const t = (neighbor.seamCoord - cy) / dy;
+  if (t < 0 || t > 1) return false;
+  const xSeam = cx + (tx - cx) * t;
+  return xSeam >= neighbor.overlapMin + 4 && xSeam <= neighbor.overlapMax - 4;
+}
+
 function sampleHorizontalCrossTarget(
   o: PlanRoamInput,
   currentArea: Rect,
@@ -547,56 +571,68 @@ function sampleHorizontalCrossTarget(
   const nb = walkableBounds(neighbor.area, o.halfW, o.halfH, sideAllow, o.margin);
   const crossReach = maxDist * 1.15;
 
+  const topPad = Math.max(20, o.halfH * 0.75) + o.margin;
+  const botPad = o.halfH + o.margin + 1;
+  const curOvTop = Math.max(cb.minY, neighbor.overlapMin + topPad);
+  const curOvBot = Math.min(cb.maxY, neighbor.overlapMax - botPad);
+  const curYMin = curOvTop <= curOvBot ? curOvTop : cb.minY;
+  const curYMax = curOvTop <= curOvBot ? curOvBot : cb.maxY;
+
+  const nbOvTop = Math.max(nb.minY, neighbor.overlapMin + topPad);
+  const nbOvBot = Math.min(nb.maxY, neighbor.overlapMax - botPad);
+  const nbYMin = nbOvTop <= nbOvBot ? nbOvTop : nb.minY;
+  const nbYMax = nbOvTop <= nbOvBot ? nbOvBot : nb.maxY;
+
   if (distToSeam <= crossReach) {
     const step = randBetween(minDist, maxDist, rng);
     const rawTx = dirX === 1 ? Math.max(nb.minX, o.cx + step) : Math.min(nb.maxX, o.cx - step);
     const tx = clamp(rawTx, nb.minX, nb.maxX);
     const dxAbs = Math.abs(tx - o.cx);
-    if (dxAbs > Math.max(maxDist * 1.65, 720 * distScale)) return null;
-
-    let ty: number;
-    if (o.mode === 'bottom') {
-      const stripTop = Math.max(nb.minY, nb.maxY - 24);
-      const rawTy = randBetween(stripTop, nb.maxY, rng);
-      ty = clampSlope(o.cy, rawTy, dxAbs, nb, 0.65, 28);
-    } else if (o.mode === 'edges') {
-      const closerBottom = Math.abs(cb.maxY - o.cy) <= Math.abs(o.cy - cb.minY);
-      const bandH = Math.max(40 * distScale, (nb.maxY - nb.minY) * 0.16);
-      const bandMin = closerBottom ? Math.max(nb.minY, nb.maxY - bandH) : nb.minY;
-      const bandMax = closerBottom ? nb.maxY : Math.min(nb.maxY, nb.minY + bandH);
-      ty = clampSlope(o.cy, randBetween(bandMin, bandMax, rng), dxAbs, nb, 0.65, 24);
-    } else {
-      const ovTop = Math.max(nb.minY, neighbor.overlapMin + Math.max(20, o.halfH * 0.75) + o.margin);
-      const ovBot = Math.min(nb.maxY, neighbor.overlapMax - o.halfH - o.margin - 1);
-      const yMin = ovTop <= ovBot ? ovTop : nb.minY;
-      const yMax = ovTop <= ovBot ? ovBot : nb.maxY;
-      const rawTy = clamp(o.cy + (rng() * 2 - 1) * 0.35 * dxAbs, yMin, yMax);
-      ty = clampSlope(o.cy, rawTy, dxAbs, nb, 0.55, 24);
+    if (dxAbs <= Math.max(maxDist * 1.65, 720 * distScale)) {
+      let ty: number;
+      if (o.mode === 'bottom') {
+        const bTop = Math.max(nbYMin, nb.maxY - 24);
+        const stripTop = bTop <= nbYMax ? bTop : nbYMin;
+        ty = clampSlope(o.cy, randBetween(stripTop, nbYMax, rng), dxAbs, nb, 0.7, 32);
+      } else if (o.mode === 'edges') {
+        const closerBottom = Math.abs(cb.maxY - o.cy) <= Math.abs(o.cy - cb.minY);
+        const bandH = Math.max(40 * distScale, (nb.maxY - nb.minY) * 0.16);
+        const bandMin = closerBottom ? Math.max(nbYMin, nbYMax - bandH) : nbYMin;
+        const bandMax = closerBottom ? nbYMax : Math.min(nbYMax, nbYMin + bandH);
+        ty = clampSlope(o.cy, randBetween(bandMin, Math.max(bandMin, bandMax), rng), dxAbs, nb, 0.7, 28);
+      } else {
+        const rawTy = clamp(o.cy + (rng() * 2 - 1) * 0.35 * dxAbs, nbYMin, nbYMax);
+        ty = clampSlope(o.cy, rawTy, dxAbs, nb, 0.6, 28);
+      }
+      if (horizontalCrossSegmentValid(o.cx, o.cy, tx, ty, neighbor)) {
+        return { tx, ty };
+      }
     }
-    return { tx, ty };
   }
 
-  // 离屏缝较远时，先在当前屏内朝接缝方向走一段，并将纵坐标缓缓对齐共享重叠带，下一段即可顺滑跨屏
-  const tx = clamp(o.cx + dirX * randBetween(minDist, maxDist, rng), cb.minX, cb.maxX);
-  const dxAbs = Math.abs(tx - o.cx);
-  let ty: number;
+  // 离屏缝较远或当前纵坐标不在共享接缝重叠带（L 型 / 不等高屏幕）：先在当前屏内朝接缝与重叠带收敛，下步顺滑跨屏
+  const seamEdgeX = dirX === 1 ? cb.maxX : cb.minX;
+  const stepToSeam = randBetween(minDist, maxDist, rng);
+  const tx = clamp(o.cx + dirX * Math.min(stepToSeam, Math.max(0, Math.abs(seamEdgeX - o.cx))), cb.minX, cb.maxX);
+  const dxAbs = Math.max(Math.abs(tx - o.cx), 80 * distScale);
+  let targetBandY: number;
   if (o.mode === 'bottom') {
-    const stripTop = Math.max(cb.minY, cb.maxY - 24);
-    ty = clampSlope(o.cy, randBetween(stripTop, cb.maxY, rng), dxAbs, cb, 0.45, 28);
+    const stripTop = Math.max(curYMin, curYMax - 24);
+    targetBandY = randBetween(stripTop, curYMax, rng);
   } else if (o.mode === 'edges') {
     const closerBottom = Math.abs(cb.maxY - o.cy) <= Math.abs(o.cy - cb.minY);
     const bandH = Math.max(40 * distScale, (cb.maxY - cb.minY) * 0.16);
-    const bandMin = closerBottom ? Math.max(cb.minY, cb.maxY - bandH) : cb.minY;
-    const bandMax = closerBottom ? cb.maxY : Math.min(cb.maxY, cb.minY + bandH);
-    ty = clampSlope(o.cy, randBetween(bandMin, bandMax, rng), dxAbs, cb, 0.45, 24);
+    const bandMin = closerBottom ? Math.max(curYMin, curYMax - bandH) : curYMin;
+    const bandMax = closerBottom ? curYMax : Math.min(curYMax, curYMin + bandH);
+    targetBandY = randBetween(bandMin, Math.max(bandMin, bandMax), rng);
+  } else if (o.cy < curYMin) {
+    targetBandY = randBetween(curYMin, Math.min(curYMax, curYMin + 100 * distScale), rng);
+  } else if (o.cy > curYMax) {
+    targetBandY = randBetween(Math.max(curYMin, curYMax - 100 * distScale), curYMax, rng);
   } else {
-    const ovTop = Math.max(cb.minY, neighbor.overlapMin + Math.max(20, o.halfH * 0.75) + o.margin);
-    const ovBot = Math.min(cb.maxY, neighbor.overlapMax - o.halfH - o.margin - 1);
-    const yMin = ovTop <= ovBot ? ovTop : cb.minY;
-    const yMax = ovTop <= ovBot ? ovBot : cb.maxY;
-    const rawTy = clamp(o.cy + (rng() * 2 - 1) * 0.35 * dxAbs, yMin, yMax);
-    ty = clampSlope(o.cy, rawTy, dxAbs, cb, 0.45, 24);
+    targetBandY = clamp(o.cy + (rng() * 2 - 1) * 0.35 * dxAbs, curYMin, curYMax);
   }
+  const ty = clampSlope(o.cy, targetBandY, dxAbs, cb, 0.75, 42 * distScale);
   return { tx, ty };
 }
 
@@ -628,19 +664,30 @@ function sampleVerticalCrossTarget(
     const stepY = randBetween(Math.max(minDist * 0.7, distToSeam + o.halfH * 0.75), maxDist, rng);
     const rawTy = dirY === 1 ? Math.max(nb.minY, o.cy + stepY) : Math.min(nb.maxY, o.cy - stepY);
     const ty = clampSlope(o.cy, rawTy, Math.max(60 * distScale, Math.abs(tx - o.cx)), nb, 0.9, 28);
-    if (Math.hypot(tx - o.cx, ty - o.cy) > Math.max(maxDist * 1.65, 720 * distScale)) return null;
-    return { tx, ty };
+    if (
+      Math.hypot(tx - o.cx, ty - o.cy) <= Math.max(maxDist * 1.65, 720 * distScale) &&
+      verticalCrossSegmentValid(o.cx, o.cy, tx, ty, neighbor)
+    ) {
+      return { tx, ty };
+    }
   }
 
-  // 离上下接缝较远时，先在当前屏内斜向走到接缝一侧
+  // 离上下接缝较远或当前横向位置不在重叠带内时，先在当前屏内朝重叠带与接缝边缘靠拢
   const curOvLeft = Math.max(cb.minX, neighbor.overlapMin + cb.bodyHalfW + o.margin);
   const curOvRight = Math.min(cb.maxX, neighbor.overlapMax - cb.bodyHalfW - o.margin - 1);
   const xMin = curOvLeft <= curOvRight ? curOvLeft : cb.minX;
   const xMax = curOvLeft <= curOvRight ? curOvRight : cb.maxX;
-  const dirX = pickHorizDir(o.cx, { ...cb, minX: xMin, maxX: xMax }, o.facing, minDist, rng);
-  const tx = clamp(o.cx + dirX * randBetween(minDist, maxDist, rng), xMin, xMax);
+  let tx: number;
+  if (o.cx < xMin) {
+    tx = clamp(o.cx + randBetween(minDist, maxDist, rng), cb.minX, xMax);
+  } else if (o.cx > xMax) {
+    tx = clamp(o.cx - randBetween(minDist, maxDist, rng), xMin, cb.maxX);
+  } else {
+    const dirX = pickHorizDir(o.cx, { ...cb, minX: xMin, maxX: xMax }, o.facing, minDist, rng);
+    tx = clamp(o.cx + dirX * randBetween(minDist, maxDist, rng), xMin, xMax);
+  }
   const targetEdgeY = dirY === 1 ? cb.maxY : cb.minY;
-  const ty = clampSlope(o.cy, targetEdgeY, Math.max(60 * distScale, Math.abs(tx - o.cx)), cb, 0.55, 24);
+  const ty = clampSlope(o.cy, targetEdgeY, Math.max(80 * distScale, Math.abs(tx - o.cx)), cb, 0.65, 32 * distScale);
   return { tx, ty };
 }
 
@@ -861,9 +908,9 @@ export function planRoamTarget(o: PlanRoamInput): RoamPlan | null {
 
     if (neighbors.length > 0) {
       let chosenNeighbor: AdjacentDisplay | null = null;
-      if (approachingFacingSeam && facingNeighbor && attempt < 4 && rng() < 0.72) {
+      if (approachingFacingSeam && facingNeighbor && attempt < 6 && rng() < 0.85) {
         chosenNeighbor = facingNeighbor;
-      } else if (attempt < 8 && rng() < 0.42) {
+      } else if (attempt < 8 && rng() < 0.55) {
         const pool = o.mode === 'bottom' && horizontalNeighbors.length > 0 ? horizontalNeighbors : neighbors;
         chosenNeighbor = pool[Math.floor(rng() * pool.length) % pool.length];
       }

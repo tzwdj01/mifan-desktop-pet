@@ -148,4 +148,37 @@ describe('host/config roam —— 默认配置、白名单保存与透传继承'
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  test('旧版 main-config.jsonc 含 animations 但缺 moves.roam 时，自动补齐内置 7 条漫游步态（含纤瘦猫步）', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-pet-legacy-anims-'));
+    try {
+      const paths: ConfigPaths = {
+        defaultFile: fileURLToPath(new URL('../../../assets/config.jsonc', import.meta.url)),
+        userFile: join(dir, 'main-config.jsonc'),
+        petDir: join(dir, 'pet'),
+      };
+      const legacyUser = {
+        animations: {
+          idle: ['待机呼吸'],
+          turn: ['东张西望转向'],
+          drag: ['悬空挣扎'],
+          clicks: ['点击-蹭蹭开心'],
+          moves: {
+            default: { minDist: 45, maxDist: 150, margin: 24, leadSec: 1.1, tailSec: 2.8 },
+            actions: [{ name: '慢吞吞挪步', params: { minDist: 45, maxDist: 150, leadSec: 1.1, tailSec: 2.8 } }],
+          },
+          categories: [],
+          events: { balance: ['待机呼吸'], whisper: ['碎碎念-歪头喵喵'], workStatus: ['东张西望转向'] },
+        },
+      };
+      writeFileSync(paths.userFile, JSON.stringify(legacyUser), 'utf8');
+      const merged = readAllConfig(paths);
+      const roamPool =
+        (merged.main.animations as { moves?: { roam?: Array<{ name: string; paces?: string[] }> } })?.moves?.roam ?? [];
+      assert.equal(roamPool.length, 7, '旧用户配置缺少 moves.roam 时应继承全部 7 条无缝步行循环');
+      assert.ok(roamPool.some((g) => g.name === '漫游-悠闲猫步' && g.paces?.includes('lively')));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

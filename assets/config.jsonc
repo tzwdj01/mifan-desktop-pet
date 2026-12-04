@@ -129,8 +129,8 @@
           "speedPxPerSec": 68,
           "seamlessLoop": true,
           "nativeFacing": "left",
-          "paces": ["slow", "normal"],
-          "weight": 36,
+          "paces": ["slow", "normal", "lively"],
+          "weight": 34,
           "minDist": 160,
           "maxDist": 460
         },

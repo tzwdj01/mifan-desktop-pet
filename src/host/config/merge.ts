@@ -55,6 +55,33 @@ export function mergeEntry(
       out[key] = base[key];
       continue;
     }
+    if (
+      label === 'main-config.jsonc' &&
+      key === 'animations' &&
+      own &&
+      typeof own === 'object' &&
+      !Array.isArray(own) &&
+      base[key] &&
+      typeof base[key] === 'object' &&
+      !Array.isArray(base[key])
+    ) {
+      const ownAnims = own as Record<string, unknown>;
+      const baseMoves = (base[key] as Record<string, unknown>).moves as Record<string, unknown> | undefined;
+      const ownMoves =
+        ownAnims.moves && typeof ownAnims.moves === 'object' && !Array.isArray(ownAnims.moves)
+          ? (ownAnims.moves as Record<string, unknown>)
+          : undefined;
+      if (
+        ownMoves &&
+        baseMoves &&
+        Array.isArray(baseMoves.roam) &&
+        baseMoves.roam.length > 0 &&
+        (!Array.isArray(ownMoves.roam) || ownMoves.roam.length === 0)
+      ) {
+        out[key] = { ...ownAnims, moves: { ...ownMoves, roam: baseMoves.roam } };
+        continue;
+      }
+    }
     out[key] = own;
   }
   return out;

@@ -538,4 +538,92 @@ describe('shared/roam —— 多显示器跨屏行走', () => {
     assert.ok(plan.targetX > 1470, `光标在左、右侧有邻屏时应向右跨入副屏躲开，实际 targetX=${plan.targetX}`);
     assert.equal(plan.desiredFacing, 'right');
   });
+
+  test('L 型不等高双屏：位于高屏上角或低屏底边时能主动收敛至接缝重叠带并顺利跨屏', () => {
+    // 场景 1：左屏 2560x1440（较高），右屏 1470x956（底对齐 y=484..1440），宠物起点在左屏高区 cx=2380, cy=220
+    const tallLeft: Rect = { x: 0, y: 0, width: 2560, height: 1440 };
+    const lowRight: Rect = { x: 2560, y: 484, width: 1470, height: 956 };
+    const areas = [tallLeft, lowRight];
+    let cx = 2380;
+    let cy = 220;
+    let facing: 'left' | 'right' = 'right';
+    let crossedRight = false;
+    for (let step = 0; step < 12; step++) {
+      const plan = planRoamTarget({
+        W: 4030,
+        H: 1440,
+        halfW: 210,
+        halfH: 118.125,
+        sideAllow: 131.25,
+        margin: 24,
+        size: 420,
+        cx,
+        cy,
+        facing,
+        mode: 'full',
+        pace: 'normal',
+        areas,
+        panels: areas,
+        rng: () => 0.15,
+      });
+      assert.ok(plan !== null);
+      assertSegmentInside(areas, plan.startX, plan.startY, plan.targetX, plan.targetY, 'L型上角跨屏');
+      cx = plan.targetX;
+      cy = plan.targetY;
+      facing = plan.desiredFacing;
+      if (cx > 2560) {
+        crossedRight = true;
+        break;
+      }
+    }
+    assert.equal(crossedRight, true, '高屏非重叠区的宠物应在数步内下探对齐重叠带并跨入右侧矮屏');
+
+    // 场景 2：bottom 模式下左屏底更低（y=0..1080），右屏底较高（y=0..800），宠物在左屏底部能爬升跨入右屏
+    const leftDeep: Rect = { x: 0, y: 0, width: 1920, height: 1050 };
+    const rightShallow: Rect = { x: 1920, y: 0, width: 1470, height: 800 };
+    const bAreas = [leftDeep, rightShallow];
+    let bx = 1750;
+    let by = 900;
+    let bFacing: 'left' | 'right' = 'right';
+    let crossedShallow = false;
+    for (let step = 0; step < 12; step++) {
+      const plan = planRoamTarget({
+        W: 3390,
+        H: 1050,
+        halfW: 210,
+        halfH: 118.125,
+        sideAllow: 131.25,
+        margin: 24,
+        size: 420,
+        cx: bx,
+        cy: by,
+        facing: bFacing,
+        mode: 'bottom',
+        pace: 'normal',
+        areas: bAreas,
+        panels: bAreas,
+        rng: () => 0.15,
+      });
+      assert.ok(plan !== null);
+      assertSegmentInside(bAreas, plan.startX, plan.startY, plan.targetX, plan.targetY, 'bottom不等高跨屏');
+      bx = plan.targetX;
+      by = plan.targetY;
+      bFacing = plan.desiredFacing;
+      if (bx > 1920) {
+        crossedShallow = true;
+        break;
+      }
+    }
+    assert.equal(crossedShallow, true, 'bottom 模式下较低屏幕底部的宠物应先升入共享带再跨进较高副屏');
+  });
+
+  test('pickRoamBoutGait：跨回合显著抑制同款步态连抽重复（纤瘦/胖胖交替自然轮换）', () => {
+    let repeatCount = 0;
+    const prev = '漫游-小碎步';
+    for (let i = 0; i < 40; i++) {
+      const picked = pickRoamBoutGait(GAIT_ANIMS, 'normal', null, 0, prev, () => (i + 0.5) / 40);
+      if (picked?.name === prev) repeatCount += 1;
+    }
+    assert.ok(repeatCount <= 8, `2 个等权候选中重复抽取上一回合步态应大幅抑制（当前 ${repeatCount}/40）`);
+  });
 });
