@@ -2,6 +2,20 @@
 
 All notable changes to **米饭桌宠（Mifan Desktop Pet）** are documented in this file.
 
+## [1.3.3] - 2026-12-04
+
+### Added
+
+- **GitHub Release 发布正文自动化**：新增 `scripts/extract-release-notes.mjs` 并在 `.github/workflows/release.yml` 接入，后续每次发版自动从 `CHANGELOG.md` 提取对应版本更新日志并附带热更新/安装指引。
+
+### Fixed
+
+- **均衡瘦版/胖版步行循环轮换并修复旧配置丢失步态池**：
+  - 为 `漫游-悠闲猫步` 补全 `lively` 档位适配，并将 `src/shared/roam.ts` 中 `pickWeightedGait` 跨回合重复惩罚从 `0.65` 收紧到 `0.15`（单回合连走仍锁死同一体型不中途切换，回合之间自然轮换瘦版与胖版）。
+  - 修复用户旧版 `main-config.jsonc` 含自定义 `animations` 块但缺少 `moves.roam` 时丢失 7 套漫游步态的问题（自动继承内置 `base.animations.moves.roam`）。
+- **修复 L 型与不等高多显示器跨屏规划卡死**：
+  - 在 `src/shared/roam.ts` 增加 `horizontalCrossSegmentValid` / `verticalCrossSegmentValid` 接缝交点重叠区校验；当宠物处于高屏非重叠区或 `bottom` 模式下较低屏幕底边时，先在当前屏内主动朝接缝与共享重叠带靠拢，再顺滑跨进邻屏，并在桌面漫游驱动加入 `[dsh-pet] roam` 运行诊断日志。
+
 ## [1.3.2] - 2026-12-04
 
 ### Added
