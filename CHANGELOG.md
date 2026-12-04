@@ -2,6 +2,15 @@
 
 All notable changes to **米饭桌宠（Mifan Desktop Pet）** are documented in this file.
 
+## [1.3.1] - 2026-12-04
+
+### Fixed
+
+- **单次连续走路统一体型（消除中途胖瘦交替）**：
+  - 在 `src/shared/roam.ts` 新增 `pickRoamBoutGait` 并同步接入 Web 与桌面端，单趟连续漫游回合（`chainLeft > 0`）内严格锁定当前步态与体型轮廓，仅在回到休息、开启新回合或切换节奏档位失效时才轮换下一套步态。
+- **支持多显示器跨屏自由走路**：
+  - 将默认 `confineToScreen` 改为 `false`（支持设置页热刷新与一键切回单屏锁定）；基于完整显示面板 `panels` 识别上下左右接壤屏缝，在 `full`、`edges`、`bottom` 及害羞躲鼠标模式下均支持平滑跨屏与多点避空洞校验；修复显示器热插拔触发 `relayout` 后漫游停滞及跨屏 DPI `resize` 误回弹问题。
+
 ## [1.3.0] - 2026-12-02
 
 ### Added
