@@ -28,6 +28,47 @@ const GAIT_ANIMS: Animations = {
   },
 };
 
+const MULTI_GAIT_ANIMS: Animations = {
+  ...ANIMS,
+  moves: {
+    ...ANIMS.moves,
+    roam: [
+      {
+        name: '漫游-悠闲猫步',
+        speedPxPerSec: 68,
+        seamlessLoop: true,
+        nativeFacing: 'left',
+        paces: ['slow', 'normal'],
+        weight: 36,
+      },
+      {
+        name: '漫游-小碎步',
+        speedPxPerSec: 136,
+        seamlessLoop: true,
+        nativeFacing: 'left',
+        paces: ['normal', 'lively'],
+        weight: 34,
+      },
+      {
+        name: '漫游-开心小跑',
+        speedPxPerSec: 76,
+        seamlessLoop: true,
+        nativeFacing: 'left',
+        paces: ['slow', 'normal', 'lively'],
+        weight: 28,
+      },
+      {
+        name: '漫游-急躁冲刺',
+        speedPxPerSec: 226,
+        seamlessLoop: true,
+        nativeFacing: 'left',
+        paces: ['lively'],
+        weight: 20,
+      },
+    ],
+  },
+};
+
 function withFakeRuntime(t: TestContext) {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const prevRaf = globalThis.requestAnimationFrame;
@@ -285,6 +326,87 @@ describe('client/pet/motion/roam —— 2D 漫游与步态同步驱动', () => {
       h.roam.start(h.video as unknown as HTMLVideoElement);
       assert.equal(h.video.style.transform, '', '朝左走时 nativeFacing=left 不应镜像');
     } finally {
+      rt.restore();
+    }
+  });
+
+  test('多步态池连走全程锁定同一轮廓步态（不胖瘦交替），同时保留转向镜像、档位切换与工作暂停恢复', (t) => {
+    const rt = withFakeRuntime(t);
+    const prevRand = Math.random;
+    // 在连走不同段之间刻意返回落入不同权重的随机数，验证不会中途切到别的胖瘦步态
+    const seq = [0.05, 0.5, 0.0, 0.9, 0.2, 0.75, 0.95, 0.4, 0.85, 0.1, 0.6];
+    let idx = 0;
+    Math.random = () => {
+      const v = seq[idx % seq.length];
+      idx += 1;
+      return v;
+    };
+    try {
+      let curCenter = { x: 200, y: 400 };
+      const h = harness({
+        animations: () => MULTI_GAIT_ANIMS,
+        center: () => curCenter,
+        commit: (c) => {
+          curCenter = { x: c.rx * 1440, y: c.ry * 900 };
+          h.commits.push(c);
+        },
+      });
+      h.roam.schedule(100);
+      rt.advance(100);
+      const boutGait = h.plays[0]?.anim;
+      assert.ok(boutGait === '漫游-悠闲猫步' || boutGait === '漫游-小碎步' || boutGait === '漫游-开心小跑');
+      h.roam.start(h.video as unknown as HTMLVideoElement);
+
+      // 连走多段（含在右边界附近自动掉头镜像）：整轮未回 idle 前不得切换走路素材
+      const seenTransforms = new Set<string>([h.video.style.transform]);
+      let legCount = 0;
+      for (let leg = 0; leg < 6; leg++) {
+        legCount += 1;
+        for (let i = 0; i < 160 && h.roam.isActive(); i++) rt.tickFrame(150);
+        if (h.plays[h.plays.length - 1]?.anim === '待机呼吸') break;
+        // 若接近右边界则在下一段自然掉头
+        if (leg === 0) curCenter = { x: 1320, y: 400 };
+        rt.advance(300);
+        if (h.roam.isActive()) seenTransforms.add(h.video.style.transform);
+      }
+      assert.ok(legCount >= 3, 'normal 档应至少连走 3 段');
+      assert.equal(h.plays[0]?.anim, boutGait);
+      // 整轮行走期间只播过 1 次起走 + 1 次收尾回待机，绝不中途换源交替胖瘦
+      assert.equal(h.plays.length, 2, `意外切源: ${JSON.stringify(h.plays)}`);
+      assert.equal(h.plays[1]?.anim, '待机呼吸');
+      assert.ok(seenTransforms.has('scaleX(-1)') && seenTransforms.has(''), '锁定步态后仍应正常左右镜像翻转');
+
+      // 切档位（normal -> lively）+ 工作状态暂停与恢复
+      h.plays.length = 0;
+      h.roam.setRuntime({ pace: 'lively' });
+      rt.advance(300);
+      const livelyGait: string | undefined = h.plays[0]?.anim;
+      assert.ok(
+        livelyGait === '漫游-小碎步' || livelyGait === '漫游-开心小跑' || livelyGait === '漫游-急躁冲刺',
+        `lively 档应抽中对应步态，实际=${livelyGait}`,
+      );
+      h.roam.start(h.video as unknown as HTMLVideoElement);
+      assert.equal(h.roam.isActive(), true);
+
+      // 工作状态开始：立即暂停当前漫游并复原倍速
+      h.state.blocked = true;
+      rt.tickFrame(100);
+      assert.equal(h.roam.isActive(), false);
+      assert.equal(h.video.playbackRate, 1);
+
+      // 工作状态结束：重新调度并开启新一轮统一轮廓漫游
+      h.state.blocked = false;
+      h.setAnim('待机呼吸');
+      h.roam.ensureScheduled(250);
+      rt.advance(250);
+      assert.ok(h.plays.length >= 2);
+      const resumedGait: string | undefined = h.plays[h.plays.length - 1]?.anim;
+      assert.ok(
+        resumedGait === '漫游-小碎步' || resumedGait === '漫游-开心小跑' || resumedGait === '漫游-急躁冲刺',
+        `恢复漫游应抽中 lively 档步态，实际=${resumedGait}`,
+      );
+    } finally {
+      Math.random = prevRand;
       rt.restore();
     }
   });

@@ -155,7 +155,7 @@ if (window.petBridge && window.petBridge.onDisplays) {
 // 宠物拉回 customPos。跨屏时 Windows 会因 WM_DPICHANGED 主动改窗口尺寸，不设防就会看到宠物跳回上一个落点。
 window.addEventListener('resize', () => {
   for (const s of sprites) {
-    if (s.dragState.active || s.throwRef !== null || s.moveRef !== null || s.roamActive) continue;
+    if (s.dragState.active || s.throwRef !== null || s.moveRef !== null || s.roamActive || s.pendingRoam) continue;
     s.position();
   }
 });

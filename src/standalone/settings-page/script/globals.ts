@@ -90,7 +90,7 @@ function globalFlagsCard() {
     toggleRow('g-whisper-image', '碎碎念配图', '碎碎念时允许模型挑一张表情包。', g.whisperImageEnabled, (value) => setGlobal('whisperImageEnabled', value)),
     toggleRow('g-chat-image', '对话配图', '对话时把表情包清单交给模型按语境选图。', g.chatImageEnabled, (value) => setGlobal('chatImageEnabled', value)),
     toggleRow('g-chat-anim', '对话动作联动', '对话时让模型挑一个动作当场表演。', g.chatAnimationEnabled, (value) => setGlobal('chatAnimationEnabled', value)),
-    toggleRow('g-confine', '锁定在当前屏幕', '抛掷与自主漫游只在当前所在的这块屏幕里活动。', g.confineToScreen, (value) => setGlobal('confineToScreen', value)),
+    toggleRow('g-confine', '锁定在当前屏幕', '默认关闭（多显示器下支持跨屏走路与抛掷）；开启后抛掷与自主漫游只在当前所在的这块屏幕里活动。', g.confineToScreen, (value) => setGlobal('confineToScreen', value)),
     toggleRow('g-tray', '系统托盘图标', '桌面模式常驻托盘；关掉后只能从任务栏找回。', g.trayEnabled, (value) => setGlobal('trayEnabled', value)),
     toggleRow(
       'g-dock-icon',
@@ -106,7 +106,7 @@ function roamCard() {
   const g = state.globals;
   return card(
     '屏幕自由漫游',
-    '让米饭在屏幕上自由溜达；进入任务工作状态（思考 / 执行 / 等待）时自动暂停，等任务完成后继续走。单宠勾选「固定位置」时停在原地。',
+    '让米饭在屏幕上自由溜达（多屏模式下默认支持跨屏走动，可在下方「锁定在当前屏幕」开关控制）；进入任务工作状态（思考 / 执行 / 等待）时自动暂停，等任务完成后继续走。单宠勾选「固定位置」时停在原地。',
     [
       toggleRow(
         'g-roam-enabled',

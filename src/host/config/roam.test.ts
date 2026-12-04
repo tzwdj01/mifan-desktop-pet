@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
-import { DEFAULT_ROAM_CONFIG } from '../../shared/roam.ts';
+import { DEFAULT_ROAM_CONFIG, pickRoamBoutGait, roamChainLength } from '../../shared/roam.ts';
+import type { Animations, RoamPace } from '../../shared/types.ts';
 import { readAllConfig, saveUserConfig, type ConfigPaths } from '../config.ts';
 import { topFieldValid } from './validate.ts';
 
@@ -34,8 +35,26 @@ describe('host/config roam —— 默认配置、白名单保存与透传继承'
       };
       const merged = readAllConfig(paths);
       assert.deepEqual(merged.main.roam, DEFAULT_ROAM_CONFIG);
+      assert.equal(merged.main.confineToScreen, false, '内置默认应允许跨屏漫游（不锁定单屏）');
       const movesRoam = (merged.main.animations as { moves?: { roam?: Array<{ name: string }> } })?.moves?.roam ?? [];
       assert.equal(movesRoam.length, 7, '内置配置应加载全部 7 条已就绪的 漫游-* 无缝循环步态');
+
+      // 验证在真实 7 条漫游步态池下，三种活跃度档位单次行走回合内都严格锁定同一轮廓步态
+      const anims = merged.main.animations as Animations;
+      const paces: readonly RoamPace[] = ['slow', 'normal', 'lively'];
+      for (const pace of paces) {
+        const legs = roamChainLength(pace, () => 0.9);
+        const first = pickRoamBoutGait(anims, pace, null, 0, null, () => 0.15);
+        assert.ok(first !== null, `${pace} 档应能挑出起步步态`);
+        let chainLeft = legs - 1;
+        let step = 0;
+        while (chainLeft > 0) {
+          step += 1;
+          const next = pickRoamBoutGait(anims, pace, first, chainLeft, first.name, () => (step * 0.37) % 1);
+          assert.equal(next?.name, first.name, `${pace} 档单回合第 ${step + 1} 段不得切换步态导致胖瘦交替`);
+          chainLeft -= 1;
+        }
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

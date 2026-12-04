@@ -49,7 +49,7 @@
   "notificationsEnabled": false,
   "notifyWhenFocused": false,
   "clickSoundEnabled": true,
-  "confineToScreen": true,
+  "confineToScreen": false,
   "roam": {
     "enabled": true,
     "mode": "full",

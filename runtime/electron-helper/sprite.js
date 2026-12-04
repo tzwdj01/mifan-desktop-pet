@@ -87,8 +87,9 @@ class PetSprite {
     this.physics = pet.physics || config.physics || S.DEFAULT_PHYSICS;
     // 字体：字号按本宠物尺寸算；字体族由 renderer.js 注入 documentElement（fontConf 见上，上边距用的是同一份）
     this.font = fontConf;
-    // 抛掷锁定在当前屏幕：true = 只在松手时所在那块屏内弹（屏缝当墙），false = 照常跨屏飞行
-    this.confineToScreen = pet.confineToScreen === true || config.confineToScreen === true;
+    // 抛掷/漫游锁定在当前屏幕：true = 只在当前所在那块屏内活动（屏缝当墙），false = 照常跨屏飞行与走路
+    this.confineToScreen =
+      typeof pet.confineToScreen === 'boolean' ? pet.confineToScreen : config.confineToScreen === true;
     // 屏幕自由漫游配置：拍平实例优先，其次全局，最后共享默认
     this.roam = S.normalizeRoamConfig(pet.roam || (config && config.roam));
     // 素材根按 assetRoot（文件宠物 = 配置文件前缀，多实例共享同一素材目录）或宠物 id 回落
@@ -229,6 +230,7 @@ class PetSprite {
   relayout(prevView) {
     this.space = null;
     if (this.dragState.active || this.throwRef !== null) return;
+    const wasRoamActive = this.roamActive || Boolean(this.pendingRoam);
     this.stopMove();
     if (!this.pos) {
       // 还没摆过位（position() 首次调用前）：没有旧位置可守恒，直接按新几何定位
@@ -242,6 +244,14 @@ class PetSprite {
       this.customPos = { rx: center.x / VIEW.w, ry: center.y / VIEW.h };
     }
     this.position();
+    if (wasRoamActive && !this.sleeping && !this.frozen && !this.isWorkActive()) {
+      if (Array.isArray(this.animations.idle) && this.animations.idle.length > 0) {
+        this.playOnce(S.pick(this.animations.idle, this.anim));
+      } else {
+        this.playIdle();
+      }
+      this.ensureRoamScheduled(800);
+    }
   }
 
   currentCenterX() {

@@ -116,6 +116,17 @@ Object.assign(PetSprite.prototype, {
     this.scheduleRoam(S.roamInitialDelayMs(this.roam.pace));
   },
 
+  /** 解析当前漫游允许活动的工作区与完整面板列表（confineToScreen 开启时只取当前所在屏）。 */
+  roamSpace(cx, cy) {
+    if (!this.confineToScreen) return { areas: AREAS, panels: PANELS };
+    const hitIdx = S.indexAtPoint(AREAS, cx, cy);
+    const roamIdx = hitIdx >= 0 ? hitIdx : S.nearestIndex(AREAS, cx, cy);
+    return {
+      areas: roamIdx >= 0 && AREAS[roamIdx] ? [AREAS[roamIdx]] : AREAS,
+      panels: roamIdx >= 0 && PANELS[roamIdx] ? [PANELS[roamIdx]] : PANELS,
+    };
+  },
+
   /** 倒计时到点：先挑步态再按真实步速规划 2D 路线，并保持多段连走。 */
   runRoamTick() {
     if (!this.canRoamNow()) {
@@ -139,8 +150,13 @@ Object.assign(PetSprite.prototype, {
       this.scheduleRoam(1500);
       return;
     }
-    const exclude = this.roamActiveGait ? this.roamActiveGait.name : null;
-    const gait = S.pickRoamGait(this.animations, this.roam.pace, false, exclude);
+    const gait = S.pickRoamBoutGait(
+      this.animations,
+      this.roam.pace,
+      this.roamActiveGait,
+      this.roamChainLeft,
+      this.roamLastGait || null,
+    );
     if (!gait) {
       this.roamChainLeft = 0;
       this.roamActiveGait = null;
@@ -148,8 +164,7 @@ Object.assign(PetSprite.prototype, {
     }
     const cx = this.currentCenterX();
     const cy = this.currentCenterY();
-    const roamArea = this.confineToScreen ? S.resolveRect(AREAS, cx, cy) : null;
-    const areas = roamArea ? [roamArea] : AREAS;
+    const space = this.roamSpace(cx, cy);
     const margin = (this.animations.moves.default && this.animations.moves.default.margin) || 24;
     const plan = S.planRoamTarget({
       cx,
@@ -164,7 +179,8 @@ Object.assign(PetSprite.prototype, {
       mode: this.roam.mode,
       pace: this.roam.pace,
       size: this.size,
-      areas,
+      areas: space.areas,
+      panels: space.panels,
       gait,
     });
     if (!plan) {
@@ -188,6 +204,7 @@ Object.assign(PetSprite.prototype, {
     this.stopRoamMotion();
     this.roamChainLeft = preservedChain > 0 ? preservedChain : urgent ? 0 : S.roamChainLength(this.roam.pace);
     this.roamActiveGait = gait;
+    if (!urgent) this.roamLastGait = gait.name;
     this.facing = plan.desiredFacing;
 
     const front = this.front === 0 ? this.videoA : this.videoB;
@@ -364,8 +381,7 @@ Object.assign(PetSprite.prototype, {
         if (gait) {
           const cx = this.currentCenterX();
           const cy = this.currentCenterY();
-          const roamArea = this.confineToScreen ? S.resolveRect(AREAS, cx, cy) : null;
-          const areas = roamArea ? [roamArea] : AREAS;
+          const space = this.roamSpace(cx, cy);
           const margin = (this.animations.moves.default && this.animations.moves.default.margin) || 24;
           const plan = S.planAvoidCursorTarget({
             cx,
@@ -382,7 +398,8 @@ Object.assign(PetSprite.prototype, {
             mode: this.roam.mode,
             pace: this.roam.pace,
             size: this.size,
-            areas,
+            areas: space.areas,
+            panels: space.panels,
             gait,
           });
           if (plan) {
@@ -430,6 +447,7 @@ Object.assign(PetSprite.prototype, {
     } else if (prev.pace !== next.pace) {
       this.clearRoamTimer();
       this.roamChainLeft = 0;
+      if (!this.roamActive && !this.pendingRoam) this.roamActiveGait = null;
       this.ensureRoamScheduled(250);
     }
   },

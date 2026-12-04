@@ -64,6 +64,7 @@ Object.assign(PetSprite.prototype, {
     this.roamUrgent = false;
     this.roamChainLeft = 0;
     this.roamActiveGait = null;
+    this.roamLastGait = null;
     this.pendingRoam = null;
     this.lastCursorAvoidAt = -Infinity;
     this.hoverBody = false;

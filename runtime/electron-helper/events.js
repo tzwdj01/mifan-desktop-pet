@@ -597,7 +597,14 @@ async function applyConfigRefresh() {
     config = cfg;
     S.setVoiceConfig(cfg.voiceName, cfg.voiceVolume);
     document.documentElement.style.setProperty('--dsh-pet-font-family', S.fontStackOf(cfg.font.family));
-    for (const s of sprites) s.applyRoamConfig(cfg.roam);
+    for (const s of sprites) {
+      const refreshedPet = Array.isArray(cfg.pets) ? cfg.pets.find((p) => p && p.id === s.pet.id) : null;
+      s.confineToScreen =
+        refreshedPet && typeof refreshedPet.confineToScreen === 'boolean'
+          ? refreshedPet.confineToScreen
+          : cfg.confineToScreen === true;
+      s.applyRoamConfig(cfg.roam);
+    }
     if (updateScheduler) {
       updateScheduler.reconfigure({
         enabled: cfg.updateCheckEnabled,

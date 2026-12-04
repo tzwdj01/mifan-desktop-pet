@@ -12,6 +12,7 @@ import {
   DEFAULT_ROAM_CONFIG,
   ROAM_AVOID_COOLDOWN_MS,
   normalizeRoamConfig,
+  pickRoamBoutGait,
   pickRoamGait,
   planAvoidCursorTarget,
   planRoamTarget,
@@ -101,6 +102,7 @@ export function createRoam(deps: RoamDeps): Roam {
   let activeUrgent = false;
   let chainLeft = 0;
   let activeGait: RoamGait | null = null;
+  let lastBoutGait: string | null = null;
   let pending: PendingRoam | null = null;
   let hovered = false;
   let lastAvoidAt = -Infinity;
@@ -158,6 +160,7 @@ export function createRoam(deps: RoamDeps): Roam {
     stopMotion();
     chainLeft = preservedChain > 0 ? preservedChain : urgent ? 0 : roamChainLength(config.pace);
     activeGait = gait;
+    if (!urgent) lastBoutGait = gait.name;
     deps.setFacing(plan.desiredFacing);
 
     const front = deps.frontVideo?.() ?? null;
@@ -190,7 +193,7 @@ export function createRoam(deps: RoamDeps): Roam {
       schedule(1500);
       return;
     }
-    const gait = pickRoamGait(deps.animations(), config.pace, false, activeGait?.name);
+    const gait = pickRoamBoutGait(deps.animations(), config.pace, activeGait, chainLeft, lastBoutGait);
     if (!gait) {
       chainLeft = 0;
       activeGait = null;
@@ -451,6 +454,7 @@ export function createRoam(deps: RoamDeps): Roam {
     } else if (prev.pace !== next.pace) {
       clearTimer();
       chainLeft = 0;
+      if (!active && pending === null) activeGait = null;
       ensureScheduled(250);
     }
   };
@@ -474,6 +478,7 @@ export function createRoam(deps: RoamDeps): Roam {
     activeUrgent = false;
     chainLeft = 0;
     activeGait = null;
+    lastBoutGait = null;
     lastCenter = null;
   };
 

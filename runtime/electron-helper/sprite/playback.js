@@ -50,6 +50,8 @@ Object.assign(PetSprite.prototype, {
       if (this.pendingRoam && !this.pendingRoam.waitingTurn) {
         this.pendingRoam = null;
         this.roamActive = false;
+        this.roamChainLeft = 0;
+        this.roamActiveGait = null;
         this.ensureRoamScheduled(3000);
       }
       console.warn('[dsh-pet] 素材加载失败 pet=' + this.pet.id + ' anim=' + next + '：' + why + '（已释放本次切换）');

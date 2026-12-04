@@ -464,6 +464,19 @@ function pickRoamGait(animations, pace, urgent = false, excludeAnim, rng = Math.
 	}
 	return pickWeightedGait(pool, excludeAnim, rng);
 }
+function pickRoamBoutGait(animations, pace, activeGait, chainLeft = 0, lastGaitName, rng = Math.random) {
+	const all = resolveRoamGaits(animations);
+	if (all.length === 0) return null;
+	if (chainLeft > 0 && activeGait) {
+		const live = all.find((g) => g.name === activeGait.name);
+		if (live) {
+			const hasExplicitPaceTags = all.some((g) => Array.isArray(g.paces) && g.paces.length > 0);
+			const paceMatched = !hasExplicitPaceTags || !live.paces || live.paces.length === 0 || live.paces.includes(pace);
+			if (paceMatched) return live;
+		}
+	}
+	return pickRoamGait(animations, pace, false, lastGaitName, rng);
+}
 function pickRoamAnimation(animations, distancePx, pace, urgent = false, rng = Math.random) {
 	if (Array.isArray(animations?.moves?.roam) && animations.moves.roam.length > 0) {
 		const chosen = pickRoamGait(animations, pace, urgent, null, rng);
@@ -514,12 +527,190 @@ function walkableBounds(area, halfW, halfH, sideAllow, margin) {
 		bodyHalfW
 	};
 }
-function targetReachable(areas, cx, cy, tx, ty, bodyHalfW, margin) {
-	const edgeMargin = Math.max(0, margin - 1);
-	if (!rectAtPoint(areas, tx - bodyHalfW - edgeMargin, ty)) return false;
-	if (!rectAtPoint(areas, tx + bodyHalfW - edgeMargin, ty)) return false;
-	if (areas.length > 1 && !rectAtPoint(areas, (cx + tx) / 2, (cy + ty) / 2)) return false;
+const SEAM_TOL_PX = 8;
+const SEAM_MIN_OVERLAP_PX = 40;
+/** 采样整条直线段内的离散中间点，确保多屏行走路线不斜穿凹字型/L 型显示器拓扑外的空洞。 */
+function segmentInRegion(rects, cx, cy, tx, ty) {
+	const dist = Math.hypot(tx - cx, ty - cy);
+	const steps = Math.max(4, Math.ceil(dist / 36));
+	for (let i = 1; i < steps; i++) {
+		const t = i / steps;
+		if (!rectAtPoint(rects, cx + (tx - cx) * t, cy + (ty - cy) * t)) return false;
+	}
 	return true;
+}
+function targetReachable(areas, traverseRects, cx, cy, tx, ty, bodyHalfW, margin) {
+	const targetArea = rectAtPoint(areas, tx, ty);
+	if (!targetArea) return false;
+	const edgeMargin = Math.max(0, margin - 1);
+	const span = targetArea.width > (bodyHalfW + edgeMargin) * 2 + 2 ? bodyHalfW + edgeMargin : Math.max(0, targetArea.width / 2 - 2);
+	if (!rectAtPoint(areas, tx - span, ty)) return false;
+	if (!rectAtPoint(areas, tx + span, ty)) return false;
+	if (areas.length > 1 && !segmentInRegion(traverseRects, cx, cy, tx, ty)) return false;
+	return true;
+}
+/** 识别与当前屏幕在物理空间上接壤的邻屏（以完整面板 panels 判接缝，容忍 ±8px 微缝及 Dock/任务栏挖空）。 */
+function findAdjacentDisplays(areas, panels, currentIdx) {
+	const cur = panels[currentIdx];
+	if (!cur) return [];
+	const out = [];
+	for (let i = 0; i < panels.length; i++) {
+		if (i === currentIdx) continue;
+		const cand = panels[i];
+		const area = areas[i];
+		if (!cand || !area) continue;
+		const vMin = Math.max(cur.y, cand.y);
+		const vMax = Math.min(rectBottom(cur), rectBottom(cand));
+		if (vMax - vMin >= SEAM_MIN_OVERLAP_PX) {
+			if (Math.abs(cand.x - rectRight(cur)) <= SEAM_TOL_PX) out.push({
+				index: i,
+				area,
+				panel: cand,
+				side: "right",
+				seamCoord: (rectRight(cur) + cand.x) / 2,
+				overlapMin: vMin,
+				overlapMax: vMax
+			});
+			if (Math.abs(rectRight(cand) - cur.x) <= SEAM_TOL_PX) out.push({
+				index: i,
+				area,
+				panel: cand,
+				side: "left",
+				seamCoord: (rectRight(cand) + cur.x) / 2,
+				overlapMin: vMin,
+				overlapMax: vMax
+			});
+		}
+		const hMin = Math.max(cur.x, cand.x);
+		const hMax = Math.min(rectRight(cur), rectRight(cand));
+		if (hMax - hMin >= SEAM_MIN_OVERLAP_PX) {
+			if (Math.abs(cand.y - rectBottom(cur)) <= SEAM_TOL_PX) out.push({
+				index: i,
+				area,
+				panel: cand,
+				side: "bottom",
+				seamCoord: (rectBottom(cur) + cand.y) / 2,
+				overlapMin: hMin,
+				overlapMax: hMax
+			});
+			if (Math.abs(rectBottom(cand) - cur.y) <= SEAM_TOL_PX) out.push({
+				index: i,
+				area,
+				panel: cand,
+				side: "top",
+				seamCoord: (rectBottom(cand) + cur.y) / 2,
+				overlapMin: hMin,
+				overlapMax: hMax
+			});
+		}
+	}
+	return out;
+}
+function sampleHorizontalCrossTarget(o, currentArea, neighbor, sideAllow, minDist, maxDist, distScale, rng) {
+	const dirX = neighbor.side === "right" ? 1 : -1;
+	const distToSeam = dirX === 1 ? Math.max(0, neighbor.seamCoord - o.cx) : Math.max(0, o.cx - neighbor.seamCoord);
+	const cb = walkableBounds(currentArea, o.halfW, o.halfH, sideAllow, o.margin);
+	const nb = walkableBounds(neighbor.area, o.halfW, o.halfH, sideAllow, o.margin);
+	const crossReach = maxDist * 1.15;
+	if (distToSeam <= crossReach) {
+		const step = randBetween(minDist, maxDist, rng);
+		const rawTx = dirX === 1 ? Math.max(nb.minX, o.cx + step) : Math.min(nb.maxX, o.cx - step);
+		const tx$1 = clamp(rawTx, nb.minX, nb.maxX);
+		const dxAbs$1 = Math.abs(tx$1 - o.cx);
+		if (dxAbs$1 > Math.max(maxDist * 1.65, 720 * distScale)) return null;
+		let ty$1;
+		if (o.mode === "bottom") {
+			const stripTop = Math.max(nb.minY, nb.maxY - 24);
+			const rawTy = randBetween(stripTop, nb.maxY, rng);
+			ty$1 = clampSlope(o.cy, rawTy, dxAbs$1, nb, .65, 28);
+		} else if (o.mode === "edges") {
+			const closerBottom = Math.abs(cb.maxY - o.cy) <= Math.abs(o.cy - cb.minY);
+			const bandH = Math.max(40 * distScale, (nb.maxY - nb.minY) * .16);
+			const bandMin = closerBottom ? Math.max(nb.minY, nb.maxY - bandH) : nb.minY;
+			const bandMax = closerBottom ? nb.maxY : Math.min(nb.maxY, nb.minY + bandH);
+			ty$1 = clampSlope(o.cy, randBetween(bandMin, bandMax, rng), dxAbs$1, nb, .65, 24);
+		} else {
+			const ovTop = Math.max(nb.minY, neighbor.overlapMin + Math.max(20, o.halfH * .75) + o.margin);
+			const ovBot = Math.min(nb.maxY, neighbor.overlapMax - o.halfH - o.margin - 1);
+			const yMin = ovTop <= ovBot ? ovTop : nb.minY;
+			const yMax = ovTop <= ovBot ? ovBot : nb.maxY;
+			const rawTy = clamp(o.cy + (rng() * 2 - 1) * .35 * dxAbs$1, yMin, yMax);
+			ty$1 = clampSlope(o.cy, rawTy, dxAbs$1, nb, .55, 24);
+		}
+		return {
+			tx: tx$1,
+			ty: ty$1
+		};
+	}
+	const tx = clamp(o.cx + dirX * randBetween(minDist, maxDist, rng), cb.minX, cb.maxX);
+	const dxAbs = Math.abs(tx - o.cx);
+	let ty;
+	if (o.mode === "bottom") {
+		const stripTop = Math.max(cb.minY, cb.maxY - 24);
+		ty = clampSlope(o.cy, randBetween(stripTop, cb.maxY, rng), dxAbs, cb, .45, 28);
+	} else if (o.mode === "edges") {
+		const closerBottom = Math.abs(cb.maxY - o.cy) <= Math.abs(o.cy - cb.minY);
+		const bandH = Math.max(40 * distScale, (cb.maxY - cb.minY) * .16);
+		const bandMin = closerBottom ? Math.max(cb.minY, cb.maxY - bandH) : cb.minY;
+		const bandMax = closerBottom ? cb.maxY : Math.min(cb.maxY, cb.minY + bandH);
+		ty = clampSlope(o.cy, randBetween(bandMin, bandMax, rng), dxAbs, cb, .45, 24);
+	} else {
+		const ovTop = Math.max(cb.minY, neighbor.overlapMin + Math.max(20, o.halfH * .75) + o.margin);
+		const ovBot = Math.min(cb.maxY, neighbor.overlapMax - o.halfH - o.margin - 1);
+		const yMin = ovTop <= ovBot ? ovTop : cb.minY;
+		const yMax = ovTop <= ovBot ? ovBot : cb.maxY;
+		const rawTy = clamp(o.cy + (rng() * 2 - 1) * .35 * dxAbs, yMin, yMax);
+		ty = clampSlope(o.cy, rawTy, dxAbs, cb, .45, 24);
+	}
+	return {
+		tx,
+		ty
+	};
+}
+function sampleVerticalCrossTarget(o, currentArea, neighbor, sideAllow, minDist, maxDist, distScale, rng) {
+	const dirY = neighbor.side === "bottom" ? 1 : -1;
+	const distToSeam = dirY === 1 ? Math.max(0, neighbor.seamCoord - o.cy) : Math.max(0, o.cy - neighbor.seamCoord);
+	const cb = walkableBounds(currentArea, o.halfW, o.halfH, sideAllow, o.margin);
+	const nb = walkableBounds(neighbor.area, o.halfW, o.halfH, sideAllow, o.margin);
+	const ovLeft = Math.max(nb.minX, neighbor.overlapMin + nb.bodyHalfW + o.margin);
+	const ovRight = Math.min(nb.maxX, neighbor.overlapMax - nb.bodyHalfW - o.margin - 1);
+	if (ovLeft > ovRight) return null;
+	if (distToSeam <= maxDist * 1.15) {
+		let dirX$1 = o.facing === "right" ? 1 : -1;
+		const minDiagX = 90 * distScale;
+		if (dirX$1 === 1 && ovRight - o.cx < minDiagX && o.cx - ovLeft > ovRight - o.cx) dirX$1 = -1;
+		else if (dirX$1 === -1 && o.cx - ovLeft < minDiagX && ovRight - o.cx > o.cx - ovLeft) dirX$1 = 1;
+		const stepX = randBetween(Math.max(minDiagX, minDist * .55), maxDist * .9, rng);
+		const tx$1 = clamp(o.cx + dirX$1 * stepX, ovLeft, ovRight);
+		const stepY = randBetween(Math.max(minDist * .7, distToSeam + o.halfH * .75), maxDist, rng);
+		const rawTy = dirY === 1 ? Math.max(nb.minY, o.cy + stepY) : Math.min(nb.maxY, o.cy - stepY);
+		const ty$1 = clampSlope(o.cy, rawTy, Math.max(60 * distScale, Math.abs(tx$1 - o.cx)), nb, .9, 28);
+		if (Math.hypot(tx$1 - o.cx, ty$1 - o.cy) > Math.max(maxDist * 1.65, 720 * distScale)) return null;
+		return {
+			tx: tx$1,
+			ty: ty$1
+		};
+	}
+	const curOvLeft = Math.max(cb.minX, neighbor.overlapMin + cb.bodyHalfW + o.margin);
+	const curOvRight = Math.min(cb.maxX, neighbor.overlapMax - cb.bodyHalfW - o.margin - 1);
+	const xMin = curOvLeft <= curOvRight ? curOvLeft : cb.minX;
+	const xMax = curOvLeft <= curOvRight ? curOvRight : cb.maxX;
+	const dirX = pickHorizDir(o.cx, {
+		...cb,
+		minX: xMin,
+		maxX: xMax
+	}, o.facing, minDist, rng);
+	const tx = clamp(o.cx + dirX * randBetween(minDist, maxDist, rng), xMin, xMax);
+	const targetEdgeY = dirY === 1 ? cb.maxY : cb.minY;
+	const ty = clampSlope(o.cy, targetEdgeY, Math.max(60 * distScale, Math.abs(tx - o.cx)), cb, .55, 24);
+	return {
+		tx,
+		ty
+	};
+}
+function sampleCrossScreenTarget(o, currentArea, neighbor, sideAllow, minDist, maxDist, distScale, rng) {
+	if (neighbor.side === "left" || neighbor.side === "right") return sampleHorizontalCrossTarget(o, currentArea, neighbor, sideAllow, minDist, maxDist, distScale, rng);
+	return sampleVerticalCrossTarget(o, currentArea, neighbor, sideAllow, minDist, maxDist, distScale, rng);
 }
 function pickHorizDir(cx, b, facing, minDist, rng) {
 	const roomRight = b.maxX - cx;
@@ -634,7 +825,10 @@ function planRoamTarget(o) {
 		width: o.W,
 		height: o.H
 	}];
-	const currentArea = resolveRect(areas, o.cx, o.cy) ?? areas[0];
+	const traverseRects = o.panels && o.panels.length === areas.length ? o.panels : areas;
+	const hitIdx = indexAtPoint(areas, o.cx, o.cy);
+	const currentIdx = hitIdx >= 0 ? hitIdx : Math.max(0, nearestIndex(areas, o.cx, o.cy));
+	const currentArea = areas[currentIdx] ?? resolveRect(areas, o.cx, o.cy) ?? areas[0];
 	if (!currentArea) return null;
 	const profile = roamPaceProfile(o.pace);
 	const distScale = Math.max(.4, o.size / PET_REF_WIDTH);
@@ -645,30 +839,54 @@ function planRoamTarget(o) {
 	const minEffective = 28 * distScale;
 	const motion = resolvePlanMotion(profile, distScale, o.gait, o.playbackRate, false, rng);
 	const sideAllow = o.sideAllow ?? 0;
+	const neighbors = areas.length > 1 ? findAdjacentDisplays(areas, traverseRects, currentIdx) : [];
+	const horizontalNeighbors = neighbors.filter((n) => n.side === "left" || n.side === "right");
+	const facingNeighbor = horizontalNeighbors.find((n) => n.side === o.facing) ?? null;
+	const facingDistToSeam = facingNeighbor ? facingNeighbor.side === "right" ? Math.max(0, facingNeighbor.seamCoord - o.cx) : Math.max(0, o.cx - facingNeighbor.seamCoord) : Infinity;
+	const approachingFacingSeam = facingNeighbor !== null && facingDistToSeam <= maxDist * 1.15;
 	for (let attempt = 0; attempt < 16; attempt++) {
-		let targetArea = currentArea;
-		if ((o.mode === "full" || o.mode === "edges") && areas.length > 1 && attempt < 6 && rng() < .35) targetArea = areas[Math.floor(rng() * areas.length) % areas.length];
-		const b$1 = walkableBounds(targetArea, o.halfW, o.halfH, sideAllow, o.margin);
 		let tx$1;
 		let ty$1;
-		if (o.mode === "bottom") {
-			const stripTop = Math.max(b$1.minY, b$1.maxY - 24);
-			const dirX = pickHorizDir(o.cx, b$1, o.facing, minDist, rng);
-			tx$1 = clamp(o.cx + dirX * randBetween(minDist, maxDist, rng), b$1.minX, b$1.maxX);
-			const rawTy = randBetween(stripTop, b$1.maxY, rng);
-			ty$1 = o.cy < stripTop ? clampSlope(o.cy, rawTy, Math.abs(tx$1 - o.cx), b$1, .45, 28) : rawTy;
-		} else if (o.mode === "edges") ({tx: tx$1, ty: ty$1} = sampleEdgeTarget(o.cx, o.cy, b$1, o.facing, minDist, maxDist, distScale, rng));
-		else {
-			const dirX = targetArea === currentArea ? pickHorizDir(o.cx, b$1, o.facing, minDist, rng) : txDirectionToArea(o.cx, targetArea);
-			const dist = randBetween(minDist, maxDist, rng);
-			const angle = (rng() * 2 - 1) * .42;
-			const rawTx = targetArea === currentArea ? o.cx + dirX * Math.cos(angle) * dist : randBetween(b$1.minX, b$1.maxX, rng);
-			tx$1 = clamp(rawTx, b$1.minX, b$1.maxX);
-			const rawTy = targetArea === currentArea ? o.cy + Math.sin(angle) * dist : randBetween(b$1.minY, b$1.maxY, rng);
-			ty$1 = clampSlope(o.cy, rawTy, Math.abs(tx$1 - o.cx), b$1, .45, 24);
+		let candBounds = walkableBounds(currentArea, o.halfW, o.halfH, sideAllow, o.margin);
+		let pickedCross = false;
+		if (neighbors.length > 0) {
+			let chosenNeighbor = null;
+			if (approachingFacingSeam && facingNeighbor && attempt < 4 && rng() < .72) chosenNeighbor = facingNeighbor;
+			else if (attempt < 8 && rng() < .42) {
+				const pool = o.mode === "bottom" && horizontalNeighbors.length > 0 ? horizontalNeighbors : neighbors;
+				chosenNeighbor = pool[Math.floor(rng() * pool.length) % pool.length];
+			}
+			if (chosenNeighbor) {
+				const cross = sampleCrossScreenTarget(o, currentArea, chosenNeighbor, sideAllow, minDist, maxDist, distScale, rng);
+				if (cross) {
+					tx$1 = cross.tx;
+					ty$1 = cross.ty;
+					const destArea = rectAtPoint(areas, tx$1, ty$1) ?? chosenNeighbor.area;
+					candBounds = walkableBounds(destArea, o.halfW, o.halfH, sideAllow, o.margin);
+					pickedCross = true;
+				}
+			}
+		}
+		if (!pickedCross) {
+			const b$1 = candBounds;
+			if (o.mode === "bottom") {
+				const stripTop = Math.max(b$1.minY, b$1.maxY - 24);
+				const dirX = pickHorizDir(o.cx, b$1, o.facing, minDist, rng);
+				tx$1 = clamp(o.cx + dirX * randBetween(minDist, maxDist, rng), b$1.minX, b$1.maxX);
+				const rawTy = randBetween(stripTop, b$1.maxY, rng);
+				ty$1 = o.cy < stripTop ? clampSlope(o.cy, rawTy, Math.abs(tx$1 - o.cx), b$1, .45, 28) : rawTy;
+			} else if (o.mode === "edges") ({tx: tx$1, ty: ty$1} = sampleEdgeTarget(o.cx, o.cy, b$1, o.facing, minDist, maxDist, distScale, rng));
+			else {
+				const dirX = pickHorizDir(o.cx, b$1, o.facing, minDist, rng);
+				const dist = randBetween(minDist, maxDist, rng);
+				const angle = (rng() * 2 - 1) * .42;
+				tx$1 = clamp(o.cx + dirX * Math.cos(angle) * dist, b$1.minX, b$1.maxX);
+				const rawTy = o.cy + Math.sin(angle) * dist;
+				ty$1 = clampSlope(o.cy, rawTy, Math.abs(tx$1 - o.cx), b$1, .45, 24);
+			}
 		}
 		if (Math.hypot(tx$1 - o.cx, ty$1 - o.cy) < minEffective) continue;
-		if (!targetReachable(areas, o.cx, o.cy, tx$1, ty$1, b$1.bodyHalfW, o.margin)) continue;
+		if (!targetReachable(areas, traverseRects, o.cx, o.cy, tx$1, ty$1, candBounds.bodyHalfW, o.margin)) continue;
 		return buildPlan(o.cx, o.cy, tx$1, ty$1, o.facing, motion);
 	}
 	const b = walkableBounds(currentArea, o.halfW, o.halfH, sideAllow, o.margin);
@@ -676,12 +894,8 @@ function planRoamTarget(o) {
 	const fallbackY = o.mode === "bottom" ? b.maxY : (b.minY + b.maxY) / 2;
 	const ty = clampSlope(o.cy, fallbackY, Math.abs(tx - o.cx), b, .45, 24);
 	if (Math.hypot(tx - o.cx, ty - o.cy) < minEffective) return null;
-	if (!targetReachable(areas, o.cx, o.cy, tx, ty, b.bodyHalfW, o.margin)) return null;
+	if (!targetReachable(areas, traverseRects, o.cx, o.cy, tx, ty, b.bodyHalfW, o.margin)) return null;
 	return buildPlan(o.cx, o.cy, tx, ty, o.facing, motion);
-}
-function txDirectionToArea(cx, area) {
-	const center = area.x + area.width / 2;
-	return center >= cx ? 1 : -1;
 }
 function planAvoidCursorTarget(o) {
 	const rng = o.rng ?? Math.random;
@@ -691,31 +905,57 @@ function planAvoidCursorTarget(o) {
 		width: o.W,
 		height: o.H
 	}];
-	const area = resolveRect(areas, o.cx, o.cy) ?? areas[0];
+	const traverseRects = o.panels && o.panels.length === areas.length ? o.panels : areas;
+	const hitIdx = indexAtPoint(areas, o.cx, o.cy);
+	const currentIdx = hitIdx >= 0 ? hitIdx : Math.max(0, nearestIndex(areas, o.cx, o.cy));
+	const area = areas[currentIdx] ?? resolveRect(areas, o.cx, o.cy) ?? areas[0];
 	if (!area) return null;
 	const profile = roamPaceProfile(o.pace);
 	const distScale = Math.max(.4, o.size / PET_REF_WIDTH);
 	const minEffective = 28 * distScale;
 	const motion = resolvePlanMotion(profile, distScale, o.gait, o.playbackRate, true, rng);
-	const b = walkableBounds(area, o.halfW, o.halfH, o.sideAllow ?? 0, o.margin);
+	const sideAllow = o.sideAllow ?? 0;
+	const b = walkableBounds(area, o.halfW, o.halfH, sideAllow, o.margin);
+	const neighbors = areas.length > 1 ? findAdjacentDisplays(areas, traverseRects, currentIdx) : [];
 	let dirX = o.cx >= o.cursorX ? 1 : -1;
+	const dirNeighbor = neighbors.find((n) => n.side === (dirX === 1 ? "right" : "left")) ?? null;
 	const roomDir = dirX === 1 ? b.maxX - o.cx : o.cx - b.minX;
 	const roomOpp = dirX === 1 ? o.cx - b.minX : b.maxX - o.cx;
-	if (roomDir < 80 * distScale && roomOpp > roomDir) dirX = dirX === 1 ? -1 : 1;
+	if (!dirNeighbor && roomDir < 80 * distScale && roomOpp > roomDir) dirX = dirX === 1 ? -1 : 1;
+	const activeNeighbor = neighbors.find((n) => n.side === (dirX === 1 ? "right" : "left")) ?? null;
 	for (let attempt = 0; attempt < 8; attempt++) {
 		const dist = randBetween(135, 240, rng) * distScale;
-		const tx = clamp(o.cx + dirX * dist, b.minX, b.maxX);
-		let rawTy;
-		if (o.mode === "bottom") {
-			const stripTop = Math.max(b.minY, b.maxY - 24);
-			rawTy = randBetween(stripTop, b.maxY, rng);
+		let tx;
+		let ty;
+		let candBounds = b;
+		if (activeNeighbor && roomDir < 135 * distScale) {
+			const nb = walkableBounds(activeNeighbor.area, o.halfW, o.halfH, sideAllow, o.margin);
+			const rawTx = dirX === 1 ? Math.max(nb.minX, o.cx + dist) : Math.min(nb.maxX, o.cx - dist);
+			tx = clamp(rawTx, nb.minX, nb.maxX);
+			let rawTy;
+			if (o.mode === "bottom") {
+				const stripTop = Math.max(nb.minY, nb.maxY - 24);
+				rawTy = randBetween(stripTop, nb.maxY, rng);
+			} else {
+				const dirY = o.cy >= o.cursorY ? 1 : -1;
+				rawTy = o.cy + dirY * randBetween(.2, .45, rng) * Math.abs(tx - o.cx);
+			}
+			ty = clampSlope(o.cy, rawTy, Math.abs(tx - o.cx), nb, .55, 24);
+			candBounds = nb;
 		} else {
-			const dirY = o.cy >= o.cursorY ? 1 : -1;
-			rawTy = o.cy + dirY * randBetween(.2, .45, rng) * Math.abs(tx - o.cx);
+			tx = clamp(o.cx + dirX * dist, b.minX, b.maxX);
+			let rawTy;
+			if (o.mode === "bottom") {
+				const stripTop = Math.max(b.minY, b.maxY - 24);
+				rawTy = randBetween(stripTop, b.maxY, rng);
+			} else {
+				const dirY = o.cy >= o.cursorY ? 1 : -1;
+				rawTy = o.cy + dirY * randBetween(.2, .45, rng) * Math.abs(tx - o.cx);
+			}
+			ty = clampSlope(o.cy, rawTy, Math.abs(tx - o.cx), b, .55, 24);
 		}
-		const ty = clampSlope(o.cy, rawTy, Math.abs(tx - o.cx), b, .55, 24);
 		if (Math.hypot(tx - o.cx, ty - o.cy) < minEffective) continue;
-		if (!targetReachable(areas, o.cx, o.cy, tx, ty, b.bodyHalfW, o.margin)) continue;
+		if (!targetReachable(areas, traverseRects, o.cx, o.cy, tx, ty, candBounds.bodyHalfW, o.margin)) continue;
 		return buildPlan(o.cx, o.cy, tx, ty, o.facing, motion);
 	}
 	return null;
@@ -5892,6 +6132,7 @@ exports.patchTodo = patchTodo
 exports.pick = pick
 exports.pickCategoryAction = pickCategoryAction
 exports.pickRoamAnimation = pickRoamAnimation
+exports.pickRoamBoutGait = pickRoamBoutGait
 exports.pickRoamGait = pickRoamGait
 exports.pickSleepSet = pickSleepSet
 exports.pickSlot = pickSlot
