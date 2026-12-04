@@ -85,6 +85,8 @@ export const GLOBAL_DEFAULT_KEYS = [
   'showDockIcon',
   'updateCheckEnabled',
   'updateCheckIntervalHours',
+  'updateMirrorEnabled',
+  'updateMirrorUrl',
   'actionPacks',
 ] as const;
 

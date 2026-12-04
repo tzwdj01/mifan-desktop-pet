@@ -40,6 +40,14 @@ export interface DesktopSession {
  * @param rendererPath - 桌面 Helper 渲染页绝对路径。
  * @param token - 访问令牌。
  */
+const UPDATE_ROUTE_PATHS = new Set([
+  '/standalone-ai/check-update',
+  '/standalone-ai/update-ignore',
+  '/standalone-ai/hot-update/apply',
+  '/standalone-ai/hot-update/status',
+  '/standalone-ai/hot-update/restart',
+]);
+
 export function installDesktopAuth(session: DesktopSession, origin: string, rendererPath: string, token: string): void {
   const renderer = pathToFileURL(rendererPath).href;
   session.webRequest.onBeforeSendHeaders((details, callback) => {
@@ -54,9 +62,7 @@ export function installDesktopAuth(session: DesktopSession, origin: string, rend
       const page = frame ? new URL(frame.url) : undefined;
       if (
         target.origin === origin &&
-        (target.pathname.startsWith(ROUTE_SEGMENT + '/') ||
-          target.pathname === '/standalone-ai/check-update' ||
-          target.pathname === '/standalone-ai/update-ignore') &&
+        (target.pathname.startsWith(ROUTE_SEGMENT + '/') || UPDATE_ROUTE_PATHS.has(target.pathname)) &&
         frame?.parent === null &&
         page?.protocol === 'file:' &&
         page.origin === 'null' &&

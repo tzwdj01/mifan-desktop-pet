@@ -10,7 +10,7 @@
 import { readActionPacksMeta, readAllConfig } from '../../config.ts';
 import { type RouteResult } from '../../http.ts';
 import { join } from 'node:path';
-import { PACKAGE_ROOT } from '../../paths.ts';
+import { PACKAGE_ROOT, resolvePackagePath } from '../../paths.ts';
 import { profileNameFrom, storageEntries } from '../../storage-paths.ts';
 import { electronLandingDir } from '../../helper-process.ts';
 import { TODO_FILE_NAME } from '../../todo/store.ts';
@@ -53,7 +53,7 @@ function getMeta(deps: PetRouteDeps): RouteResult {
   const actionPacksMeta = configPaths ? readActionPacksMeta(configPaths) : [];
   return okResult({
     user: userConfigPath,
-    default: join(PACKAGE_ROOT, 'assets', 'config.jsonc'),
+    default: resolvePackagePath('assets', 'config.jsonc'),
     animations: thumbUserRoot,
     memes: memesUserRoot,
     // 待办数据文件：一份用户级数据（不分宠物），路径与宿主建库时用的是同一个文件名常量。

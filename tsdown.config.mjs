@@ -82,12 +82,23 @@ export default defineConfig([
   },
   {
     ...shared,
-    // 独立应用入口（`lib/app.js`）：一个 Electron 进程里跑「本机服务 + 插件宿主半边 + 桌面窗口」。
+    // 不可变应用引导入口（`lib/app.js`）：必须打包为完全自包含的单文件，禁止拆出共享 chunk，
+    // 保证即使热更新覆写层替换了 lib/ 其它产物也不会破坏启动器加载。
+    target: 'es2022',
+    entry: {
+      app: 'src/app/bootstrap.ts',
+    },
+    external: ['electron', /^node:/],
+    outputOptions: { inlineDynamicImports: true },
+  },
+  {
+    ...shared,
+    // 独立应用核心实现（`lib/app-core.js`）：一个 Electron 进程里跑「本机服务 + 插件宿主半边 + 桌面窗口」。
     // 口径与 standalone 完全一致（三个 DSH 专有包同样换成替身），只多外部化 `electron` ——
     // 它由 Electron 自己的模块加载器提供，进包反而会炸。
     target: 'es2022',
     entry: {
-      app: 'src/app/main.ts',
+      'app-core': 'src/app/main.ts',
     },
     // zod 打进包：应用产物要做到「不依赖 node_modules」，而配置校验每次启动都要用。
     // openai / @anthropic-ai/sdk 同样必须打进包：它们由 src/standalone/ai-transport.ts 顶层静态

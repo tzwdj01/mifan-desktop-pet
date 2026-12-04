@@ -332,3 +332,114 @@ test('/standalone-ai/check-update?cachedOnly=1 与 /standalone-ai/update-ignore 
     await server.close();
   }
 });
+
+test('hot-update routes attach probe info, enforce ready state before restart, and allow CORS', async () => {
+  const security = createRequestSecurity();
+  let restarted = false;
+  let phase: 'idle' | 'ready' = 'idle';
+  const server = await startRouter([], {
+    security,
+    log: () => {},
+    status: () => ({ ok: true }),
+    landingPage: () => '<html>ok</html>',
+    currentVersion: '1.3.1',
+    updateChecker: {
+      async check() {
+        return {
+          ok: true,
+          currentVersion: '1.3.1',
+          latestVersion: '1.3.2',
+          hasUpdate: true,
+          releaseUrl: 'https://github.com/tzwdj01/mifan-desktop-pet/releases/tag/v1.3.2',
+        };
+      },
+    },
+    hotUpdate: {
+      async probeVersion(version: string) {
+        assert.equal(version, '1.3.2');
+        return { hotUpdateAvailable: true, hotUpdateBytes: 245760 };
+      },
+      async applyUpdate(version?: string) {
+        phase = 'ready';
+        return {
+          phase,
+          targetVersion: version ?? '1.3.2',
+          readyVersion: version ?? '1.3.2',
+          downloadedBytes: 245760,
+          totalBytes: 245760,
+          bundledVersion: '1.3.1',
+          activeOverlayVersion: null,
+          canRestart: true,
+        };
+      },
+      status() {
+        return {
+          phase,
+          downloadedBytes: phase === 'ready' ? 245760 : 0,
+          totalBytes: phase === 'ready' ? 245760 : 0,
+          bundledVersion: '1.3.1',
+          activeOverlayVersion: null,
+          canRestart: phase === 'ready',
+          ...(phase === 'ready' ? { readyVersion: '1.3.2' } : {}),
+        };
+      },
+      restart() {
+        restarted = true;
+        return true;
+      },
+    },
+  });
+
+  try {
+    const base = `http://127.0.0.1:${server.port}`;
+    const headers = {
+      'X-DSH-Pet-Token': security.token,
+      Origin: 'null',
+      'Sec-Fetch-Site': 'cross-site',
+    };
+
+    const checkRes = await fetch(`${base}/standalone-ai/check-update`, { headers });
+    assert.equal(checkRes.status, 200);
+    const checkData = (await checkRes.json()) as { hotUpdateAvailable?: boolean; hotUpdateBytes?: number };
+    assert.equal(checkData.hotUpdateAvailable, true);
+    assert.equal(checkData.hotUpdateBytes, 245760);
+
+    // 尚未就绪前不允许重启（返回 409）
+    const prematureRestart = await fetch(`${base}/standalone-ai/hot-update/restart`, {
+      method: 'POST',
+      headers: { ...headers, 'content-type': 'application/json' },
+      body: '{}',
+    });
+    assert.equal(prematureRestart.status, 409);
+
+    const applyRes = await fetch(`${base}/standalone-ai/hot-update/apply?wait=1`, {
+      method: 'POST',
+      headers: { ...headers, 'content-type': 'application/json' },
+      body: JSON.stringify({ version: 'v1.3.2' }),
+    });
+    assert.equal(applyRes.status, 200);
+    assert.equal(applyRes.headers.get('access-control-allow-origin'), '*');
+    const applyData = (await applyRes.json()) as { phase: string; canRestart: boolean; readyVersion?: string };
+    assert.equal(applyData.phase, 'ready');
+    assert.equal(applyData.canRestart, true);
+    assert.equal(applyData.readyVersion, '1.3.2');
+
+    const statusRes = await fetch(`${base}/standalone-ai/hot-update/status`, { headers });
+    assert.equal(statusRes.status, 200);
+    const statusData = (await statusRes.json()) as { phase: string; canRestart: boolean };
+    assert.equal(statusData.phase, 'ready');
+    assert.equal(statusData.canRestart, true);
+
+    const restartRes = await fetch(`${base}/standalone-ai/hot-update/restart`, {
+      method: 'POST',
+      headers: { ...headers, 'content-type': 'application/json' },
+      body: '{}',
+    });
+    assert.equal(restartRes.status, 200);
+    const restartData = (await restartRes.json()) as { ok: boolean };
+    assert.equal(restartData.ok, true);
+    assert.equal(restarted, true);
+  } finally {
+    await server.close();
+  }
+});

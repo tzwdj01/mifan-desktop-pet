@@ -550,13 +550,61 @@ async function persistIgnoreVersion(version) {
   }).catch(() => undefined);
 }
 
+async function applyHotUpdate(version, onProgress) {
+  try {
+    const startRes = await fetch(ORIGIN + '/standalone-ai/hot-update/apply', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(version ? { version } : {}),
+    });
+    const first = startRes.ok ? await startRes.json().catch(() => null) : null;
+    if (!first) {
+      onProgress({ phase: 'error', message: '无法启动热更新（本机服务返回异常）' });
+      return;
+    }
+    onProgress(first);
+    let current = first;
+    while (
+      current &&
+      (current.phase === 'checking' ||
+        current.phase === 'downloading' ||
+        current.phase === 'verifying' ||
+        current.phase === 'extracting')
+    ) {
+      await new Promise((r) => setTimeout(r, 400));
+      const statusRes = await fetch(ORIGIN + '/standalone-ai/hot-update/status', { cache: 'no-store' });
+      if (!statusRes.ok) break;
+      current = await statusRes.json().catch(() => null);
+      if (current) onProgress(current);
+    }
+  } catch {
+    onProgress({ phase: 'error', message: '热更新过程连不上本机服务' });
+  }
+}
+
+async function restartHotUpdate() {
+  await fetch(ORIGIN + '/standalone-ai/hot-update/restart', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: '{}',
+  }).catch(() => undefined);
+}
+
 function showUpdateNoticeForSprites(result, targetSprite) {
   const targets = targetSprite ? [targetSprite] : sprites;
   const onIgnore = (version) => {
     if (updateScheduler) return updateScheduler.ignore(version);
     return persistIgnoreVersion(version);
   };
-  for (const s of targets) s.showUpdateNotice(result, onIgnore);
+  const handlers = {
+    onIgnore,
+    onHotApply: (version) =>
+      applyHotUpdate(version, (st) => {
+        for (const s of targets) s.setHotUpdateProgress(st);
+      }),
+    onHotRestart: () => restartHotUpdate(),
+  };
+  for (const s of targets) s.showUpdateNotice(result, handlers);
 }
 
 async function runManualUpdateCheck(targetSprite) {

@@ -17,7 +17,7 @@ import { listChatMemoryProviders, registerChatMemoryProvider } from '../chat-mem
 import { migrateUserConfig, type ConfigPaths } from '../config.ts';
 import { createFileLogger, isFileLogger, setDefaultLogger, type FileLogger, type LoggerLike } from '../log-file.ts';
 import { MenuRegistry } from '../menu.ts';
-import { PACKAGE_MEMES_DIR, PACKAGE_ROOT } from '../paths.ts';
+import { packageSearchDirs, resolvePackagePath } from '../paths.ts';
 import { PlaybackStore } from '../playback.ts';
 import { resolveAsset } from '../http.ts';
 import { PollStateStore } from '../state.ts';
@@ -169,7 +169,7 @@ export function createHostSetup(ctx: HostSetupContext): HostSetup {
 
   // 配置路径集（readAllConfig 的唯一输入：内置默认 + 用户主配置 + 文件宠物目录）
   const configPaths: ConfigPaths = {
-    defaultFile: join(PACKAGE_ROOT, 'assets', 'config.jsonc'),
+    defaultFile: resolvePackagePath('assets', 'config.jsonc'),
     userFile: userConfigPath,
     legacyUserFile: legacyUserConfigPath,
     petDir: petConfigDir,
@@ -194,7 +194,7 @@ export function createHostSetup(ctx: HostSetupContext): HostSetup {
   const memeDirsFor = (assetRoot: string): string[] => {
     const own = resolveAsset(petConfigDir, assetRoot + '-memes');
     if (own !== undefined && existsSync(own)) return [own];
-    return [memesUserRoot, PACKAGE_MEMES_DIR];
+    return [memesUserRoot, ...packageSearchDirs('assets', 'memes')];
   };
 
   // 轮询状态（/state）：前端 1s 轮询的唯一数据源（余额 / 工作状态 / 通知 / 宠物说话）。

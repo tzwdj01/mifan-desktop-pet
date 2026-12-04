@@ -51,6 +51,14 @@ export interface UpdateCheckResult {
   ignoredVersion?: string;
   /** 本次检测到的版本是否已被用户忽略。 */
   ignored?: boolean;
+  /** 是否支持应用内增量热更新。 */
+  hotUpdateAvailable?: boolean;
+  /** 预计需要下载的增量字节数。 */
+  hotUpdateBytes?: number;
+  /** 不适用增量热更新时的原因说明。 */
+  hotUpdateReason?: string;
+  /** 热更新管理器当前阶段。 */
+  hotUpdatePhase?: string;
 }
 
 /** 更新检查器依赖项。 */

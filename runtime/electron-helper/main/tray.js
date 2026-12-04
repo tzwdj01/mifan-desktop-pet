@@ -7,7 +7,15 @@
  * @module dsh-pet/runtime/electron-helper/main/tray
  */
 
+const fs = require('node:fs');
 const path = require('node:path');
+
+function resolveHelperAsset(helperDir, name) {
+  const primary = path.join(helperDir, '..', '..', 'assets', name);
+  if (fs.existsSync(primary) || !process.env.DSH_PET_BUNDLED_ROOT) return primary;
+  const fallback = path.join(process.env.DSH_PET_BUNDLED_ROOT, 'assets', name);
+  return fs.existsSync(fallback) ? fallback : primary;
+}
 
 /**
  * 造托盘能力。
@@ -57,10 +65,10 @@ function createTray({
 
   /** 托盘图标：macOS 使用 18×18 单色模板图（@2x 自动识别，随菜单栏深浅色自动反白/黑）；其余平台用 18×18 全彩图。 */
   function trayIcon() {
-    const file = path.join(helperDir, '..', '..', 'assets', platform.templateImage ? 'trayTemplate.png' : 'logo.png');
+    const file = resolveHelperAsset(helperDir, platform.templateImage ? 'trayTemplate.png' : 'logo.png');
     let img = nativeImage.createFromPath(file);
     if (img.isEmpty() && platform.templateImage) {
-      img = nativeImage.createFromPath(path.join(helperDir, '..', '..', 'assets', 'logo.png'));
+      img = nativeImage.createFromPath(resolveHelperAsset(helperDir, 'logo.png'));
     }
     if (img.isEmpty()) {
       // 读不到图标 = 托盘不可见但菜单逻辑照跑，最难查的一种坏法：必须留下能定位的日志

@@ -94,6 +94,8 @@ function pickGlobals(main) {
     updateCheckIntervalHours: [1, 3, 6, 12, 24].includes(Number(source.updateCheckIntervalHours))
       ? Number(source.updateCheckIntervalHours)
       : 6,
+    updateMirrorEnabled: source.updateMirrorEnabled === true,
+    updateMirrorUrl: typeof source.updateMirrorUrl === 'string' ? source.updateMirrorUrl : '',
     voiceEnabled: source.voiceEnabled === true,
     voiceName: typeof source.voiceName === 'string' && source.voiceName ? source.voiceName : DEFAULT_VOICE_ID,
     // 识别实现：独立模式只有内置几家，缺值时留空——空值不提交，服务端保留原值
@@ -192,6 +194,8 @@ function petsBody() {
     showDockIcon: state.globals.showDockIcon,
     updateCheckEnabled: state.globals.updateCheckEnabled,
     updateCheckIntervalHours: Number(state.globals.updateCheckIntervalHours) || 6,
+    updateMirrorEnabled: state.globals.updateMirrorEnabled,
+    updateMirrorUrl: state.globals.updateMirrorUrl,
     voiceEnabled: state.globals.voiceEnabled,
     voiceName: state.globals.voiceName,
     voiceVolume: state.globals.voiceVolume,

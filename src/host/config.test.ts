@@ -1783,3 +1783,58 @@ describe('readAllConfig / saveUserConfig —— actionPacks 全局字段透传�
     }
   });
 });
+
+describe('readAllConfig / saveUserConfig —— updateMirrorEnabled 与 updateMirrorUrl', () => {
+  test('合法镜像地址在保存时自动去掉末尾斜杠并可正确回读；非法地址整包拒绝且读取侧回落默认值', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mifan-mirror-cfg-'));
+    try {
+      const defaultFile = join(dir, 'default.jsonc');
+      const userFile = join(dir, 'main-config.jsonc');
+      writeFileSync(
+        defaultFile,
+        JSON.stringify({
+          ...BASE,
+          updateMirrorEnabled: false,
+          updateMirrorUrl: '',
+        }),
+        'utf8',
+      );
+
+      // 非法镜像 URL 在保存白名单中应整包拒绝（返回 null）
+      for (const badUrl of ['http://example.com/', 'https://user:pass@example.com/', 'https://example.com/?a=1']) {
+        assert.equal(
+          saveUserConfig({ pets: BASE.pets, updateMirrorEnabled: true, updateMirrorUrl: badUrl }),
+          null,
+          `${badUrl} 必须拒绝保存`,
+        );
+      }
+
+      // 合法 HTTPS 地址自动去掉末尾斜杠落盘并往返正确
+      const saved = saveUserConfig({
+        pets: BASE.pets,
+        updateMirrorEnabled: true,
+        updateMirrorUrl: '  https://example.com/gh///  ',
+      });
+      assert.ok(saved);
+      assert.equal(saved.updateMirrorEnabled, true);
+      assert.equal(saved.updateMirrorUrl, 'https://example.com/gh');
+
+      writeFileSync(userFile, JSON.stringify(saved), 'utf8');
+      const merged = readAllConfig({ defaultFile, userFile, petDir: join(dir, 'pet') });
+      assert.equal(merged.main.updateMirrorEnabled, true);
+      assert.equal(merged.main.updateMirrorUrl, 'https://example.com/gh');
+
+      // 用户手改含查询串的脏地址时，读取侧安全回落默认空串
+      writeFileSync(
+        userFile,
+        JSON.stringify({ pets: BASE.pets, updateMirrorEnabled: 'yes', updateMirrorUrl: 'http://bad.example.com/' }),
+        'utf8',
+      );
+      const fallback = readAllConfig({ defaultFile, userFile, petDir: join(dir, 'pet') });
+      assert.equal(fallback.main.updateMirrorEnabled, false);
+      assert.equal(fallback.main.updateMirrorUrl, '');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

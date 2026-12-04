@@ -57,6 +57,8 @@ const stripJsonc = (s) => {
 const required = [
   'lib/index.js', // 宿主半侧
   'lib/client.js', // 浏览器半侧
+  'lib/app.js', // 不可变应用引导入口
+  'lib/app-core.js', // 应用模式核心实现
   'lib/types/index.d.ts', // 宿主类型声明
   'lib/types/client/index.d.ts', // 客户端类型声明
   'cordis.patch.yml', // bundle patch（挂载声明）
@@ -82,6 +84,7 @@ const required = [
   'runtime/electron-helper/sprite/menu.js', // 桌面模式右键菜单（sprite.js 的原型扩展，须在其后加载）
   'runtime/electron-helper/sprite/playback.js', // 桌面模式播放状态机（同上）
   'runtime/electron-helper/sprite/motion.js', // 桌面模式运动驱动（同上）
+  'runtime/electron-helper/sprite/roam.js', // 桌面模式 2D 屏幕自由漫游驱动（同上）
   'runtime/electron-helper/sprite/input.js', // 桌面模式指针与命中（同上）
   'runtime/electron-helper/sprite/init.js', // 桌面模式构建期初始化（同上）
   'runtime/electron-helper/sprite/window-fit.js', // 桌面模式窗口落位与钳制补偿（sprite.js 的原型扩展，须在其后加载）

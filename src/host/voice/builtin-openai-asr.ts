@@ -5,7 +5,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { PACKAGE_ROOT } from '../paths.ts';
+import { PACKAGE_ROOT, resolvePackagePath } from '../paths.ts';
 import { registerSpeechProvider, resolveSpeechProvider } from './speech-registry.ts';
 import {
   DEFAULT_SPEECH_TIMEOUT_MS,
@@ -227,7 +227,7 @@ function formatAsrHttpError(
 /** 读取随包内置的中文语音探测音频（「你好米饭」），缺失时退回静音 WAV。 */
 export function loadSpeechTestProbeAudio(): Uint8Array {
   const candidates = [
-    join(PACKAGE_ROOT, 'assets', 'sound', 'asr-probe.wav'),
+    resolvePackagePath('assets', 'sound', 'asr-probe.wav'),
     join(PACKAGE_ROOT, '..', 'assets', 'sound', 'asr-probe.wav'),
   ];
   for (const probeFile of candidates) {

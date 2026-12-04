@@ -6,8 +6,7 @@
  * @module dsh-pet/src/standalone/chat-panel-asset
  */
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { PACKAGE_ROOT } from '../host/paths.ts';
+import { resolvePackagePath } from '../host/paths.ts';
 
 let cached: string | undefined;
 
@@ -19,7 +18,7 @@ let cached: string | undefined;
 export function readChatPanelScript(): string | undefined {
   if (cached !== undefined) return cached;
   try {
-    cached = readFileSync(join(PACKAGE_ROOT, 'lib', 'chat-panel.js'), 'utf8');
+    cached = readFileSync(resolvePackagePath('lib', 'chat-panel.js'), 'utf8');
     return cached;
   } catch {
     return undefined;

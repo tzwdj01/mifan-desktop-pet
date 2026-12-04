@@ -520,35 +520,192 @@ function updateCard() {
     rel: 'noopener noreferrer',
     hidden: true,
   });
+  let latestAvailableVersion = '';
+  let pollTimer = null;
+
+  const formatSize = (bytes) => {
+    const n = Number(bytes);
+    if (!Number.isFinite(n) || n <= 0) return '';
+    if (n < 1024 * 1024) return Math.max(1, Math.round(n / 1024)) + ' KB';
+    return (n / (1024 * 1024)).toFixed(1) + ' MB';
+  };
+
+  const stopPolling = () => {
+    if (pollTimer !== null) {
+      window.clearInterval(pollTimer);
+      pollTimer = null;
+    }
+  };
+
+  const hotApplyBtn = button('一键热更新', async () => {
+    hotApplyBtn.disabled = true;
+    hotRestartBtn.hidden = true;
+    setStatus(status, '正在启动热更新下载…');
+    try {
+      const response = await fetch('/standalone-ai/hot-update/apply', {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'content-type': 'application/json', 'X-DSH-Pet-Token': TOKEN },
+        body: JSON.stringify(latestAvailableVersion ? { version: latestAvailableVersion } : {}),
+      });
+      const st = await response.json().catch(() => null);
+      if (!response.ok || !st) {
+        hotApplyBtn.disabled = false;
+        setStatus(status, '启动热更新失败（HTTP ' + response.status + '）', 'error');
+        return;
+      }
+      applyHotStatus(st);
+      if (
+        st.phase === 'checking' ||
+        st.phase === 'downloading' ||
+        st.phase === 'verifying' ||
+        st.phase === 'extracting'
+      ) {
+        startPolling();
+      }
+    } catch (error) {
+      hotApplyBtn.disabled = false;
+      setStatus(status, '热更新失败：' + (error && error.message ? error.message : String(error)), 'error');
+    }
+  });
+  hotApplyBtn.id = 'g-hot-update-btn';
+  hotApplyBtn.hidden = true;
+
+  const hotRestartBtn = button('立即重启应用', async () => {
+    hotRestartBtn.disabled = true;
+    setStatus(status, '正在重启米饭并切换新版本…');
+    try {
+      const response = await fetch('/standalone-ai/hot-update/restart', {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'content-type': 'application/json', 'X-DSH-Pet-Token': TOKEN },
+        body: '{}',
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data || !data.ok) {
+        hotRestartBtn.disabled = false;
+        setStatus(status, (data && data.message) || '当前环境无法自动重启，请手动重新打开应用', 'error');
+      }
+    } catch (error) {
+      hotRestartBtn.disabled = false;
+      setStatus(status, '重启请求失败：' + (error && error.message ? error.message : String(error)), 'error');
+    }
+  });
+  hotRestartBtn.id = 'g-hot-restart-btn';
+  hotRestartBtn.hidden = true;
+
+  const applyHotStatus = (st) => {
+    if (!st || typeof st !== 'object') return;
+    if (
+      st.phase === 'checking' ||
+      st.phase === 'downloading' ||
+      st.phase === 'verifying' ||
+      st.phase === 'extracting'
+    ) {
+      hotApplyBtn.hidden = true;
+      hotRestartBtn.hidden = true;
+      const total = Number(st.totalBytes) || 0;
+      const done = Number(st.downloadedBytes) || 0;
+      const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
+      const progress = total > 0 ? '（' + formatSize(done) + ' / ' + formatSize(total) + '，' + pct + '%）' : '';
+      setStatus(status, (st.message || '正在处理热更新…') + progress);
+      return;
+    }
+    stopPolling();
+    if (st.phase === 'ready' && st.canRestart) {
+      hotApplyBtn.hidden = true;
+      hotRestartBtn.hidden = false;
+      hotRestartBtn.disabled = false;
+      setStatus(status, st.message || '热更新已就绪，重启后立即生效', 'ok');
+      return;
+    }
+    if (st.phase === 'error') {
+      hotApplyBtn.disabled = false;
+      hotRestartBtn.hidden = true;
+      link.hidden = false;
+      setStatus(status, st.message || '热更新失败，请前往发布页下载完整安装包', 'error');
+    }
+  };
+
+  const fetchHotStatus = async () => {
+    try {
+      const response = await fetch('/standalone-ai/hot-update/status', {
+        method: 'GET',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'X-DSH-Pet-Token': TOKEN },
+      });
+      if (!response.ok) return null;
+      const st = await response.json().catch(() => null);
+      if (st) applyHotStatus(st);
+      return st;
+    } catch {
+      return null;
+    }
+  };
+
+  const startPolling = () => {
+    if (pollTimer !== null) return;
+    pollTimer = window.setInterval(() => {
+      void fetchHotStatus();
+    }, 400);
+  };
+
   const applyTelemetry = (data) => {
     lastTime.textContent = '上次检查时间：' + formatCheckTimestamp(data && data.lastCheckedAt);
     if (data && data.releaseUrl) link.setAttribute('href', String(data.releaseUrl));
     if (!data || data.ok === false) {
+      hotApplyBtn.hidden = true;
+      hotRestartBtn.hidden = true;
       setStatus(status, '上次检查结果：' + ((data && data.message) || '检查更新失败，请稍后重试。'), 'error');
       link.hidden = false;
       return;
     }
     if (!data.lastCheckedAt && !data.latestVersion) {
+      hotApplyBtn.hidden = true;
+      hotRestartBtn.hidden = true;
       link.hidden = true;
       setStatus(status, '上次检查结果：尚未检查');
       return;
     }
     if (data.hasUpdate) {
+      latestAvailableVersion = String(data.latestVersion || '');
       const ignoredNote = data.ignored ? '（已选择忽略此版本提醒）' : '';
+      const sizeLabel = formatSize(data.hotUpdateBytes);
+      const hotHint =
+        data.hotUpdateAvailable === true
+          ? '（支持应用内增量热更新' + (sizeLabel ? '，约 ' + sizeLabel : '') + '）'
+          : data.hotUpdateReason
+            ? '（' + data.hotUpdateReason + '）'
+            : '';
       setStatus(
         status,
-        '上次检查结果：发现新版本 v' + data.latestVersion + '（当前 v' + data.currentVersion + '）' + ignoredNote,
+        '上次检查结果：发现新版本 v' + data.latestVersion + '（当前 v' + data.currentVersion + '）' + hotHint + ignoredNote,
         'ok',
       );
+      if (data.hotUpdateAvailable === true) {
+        hotApplyBtn.textContent = sizeLabel ? '一键热更新（' + sizeLabel + '）' : '一键热更新';
+        hotApplyBtn.hidden = false;
+        hotApplyBtn.disabled = false;
+      } else {
+        hotApplyBtn.hidden = true;
+      }
       link.hidden = false;
       return;
     }
+    latestAvailableVersion = '';
+    hotApplyBtn.hidden = true;
+    hotRestartBtn.hidden = true;
     link.hidden = true;
     setStatus(status, '上次检查结果：已是最新版本 v' + data.currentVersion + ' 喵～', 'ok');
   };
   const btn = button('立即检查', async () => {
     btn.disabled = true;
     link.hidden = true;
+    hotApplyBtn.hidden = true;
+    hotRestartBtn.hidden = true;
     setStatus(status, '正在查询 GitHub Releases…');
     try {
       const response = await fetch('/standalone-ai/check-update?force=1', {
@@ -563,6 +720,7 @@ function updateCard() {
         return;
       }
       applyTelemetry(data);
+      await fetchHotStatus();
     } catch (error) {
       setStatus(status, '检查更新失败：' + (error && error.message ? error.message : String(error)), 'error');
     } finally {
@@ -581,12 +739,21 @@ function updateCard() {
     .then((data) => {
       if (data && typeof data.ok === 'boolean') applyTelemetry(data);
       else lastTime.textContent = '上次检查时间：尚未检查';
+      return fetchHotStatus();
+    })
+    .then((st) => {
+      if (
+        st &&
+        (st.phase === 'checking' || st.phase === 'downloading' || st.phase === 'verifying' || st.phase === 'extracting')
+      ) {
+        startPolling();
+      }
     })
     .catch(() => {
       lastTime.textContent = '上次检查时间：尚未检查';
     });
 
-  return card('版本与更新', '自动定时与手动检查 GitHub Releases 新版米饭安装包（仅提示，不强制下载）。', [
+  return card('版本与更新', '自动定时与手动检查 GitHub Releases 新版本；支持应用内验签增量热更新（无需重装全量包）。', [
     toggleRow(
       'g-update-enabled',
       '自动检查更新',
@@ -608,8 +775,26 @@ function updateCard() {
       (value) => setGlobal('updateCheckIntervalHours', Number(value)),
       '修改自动检查开关或间隔并点页面底部「保存」后立即生效，无需重启。',
     ),
+    toggleRow(
+      'g-update-mirror-enabled',
+      '启用下载加速镜像',
+      '仅作用于官方 GitHub Release 热更新清单与增量包下载；镜像校验失败或不可达时自动回退 GitHub 直连。',
+      g.updateMirrorEnabled === true,
+      (value) => setGlobal('updateMirrorEnabled', value),
+    ),
+    textField(
+      'g-update-mirror-url',
+      '下载加速镜像前缀',
+      String(g.updateMirrorUrl || ''),
+      (value) => setGlobal('updateMirrorUrl', value),
+      {
+        maxLength: 256,
+        placeholder: 'https://example.com/',
+        hint: '填写可信的 HTTPS GitHub Releases 加速代理前缀（示例：https://example.com/）；留空则直连 GitHub，点底部「保存」生效。',
+      },
+    ),
     lastTime,
-    make('div', { class: 'testRow' }, [btn, link, status]),
+    make('div', { class: 'testRow' }, [btn, hotApplyBtn, hotRestartBtn, link, status]),
   ]);
 }
 

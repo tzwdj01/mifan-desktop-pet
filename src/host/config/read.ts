@@ -8,6 +8,7 @@
 import { existsSync, readdirSync, renameSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createAssetChecker, resolveEntryActionPacks, type ActionPackRuntimeMeta } from '../action-packs.ts';
+import { BUNDLED_ROOT, OVERLAY_ACTIVE } from '../paths.ts';
 import { warnOnce } from './constants.ts';
 import type { ConfigPaths } from './constants.ts';
 import { effectiveUserFile, readJsonc } from './jsonc.ts';
@@ -69,12 +70,16 @@ export function readPetConfigEntry(
 function defaultAssetChecker(paths: ConfigPaths): (name: string) => boolean {
   const userDir = dirname(paths.userFile);
   const assetDir = dirname(paths.defaultFile);
-  return createAssetChecker([
+  const dirs = [
     join(userDir, 'main-animation', 'webm'),
     join(userDir, 'main-animation', 'mov'),
     join(assetDir, 'webm'),
     join(assetDir, 'mov'),
-  ]);
+  ];
+  if (OVERLAY_ACTIVE) {
+    dirs.push(join(BUNDLED_ROOT, 'assets', 'webm'), join(BUNDLED_ROOT, 'assets', 'mov'));
+  }
+  return createAssetChecker(dirs);
 }
 
 /**

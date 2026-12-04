@@ -6,8 +6,7 @@
  * @module dsh-pet/src/standalone/icon
  */
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { PACKAGE_ROOT } from '../host/paths.ts';
+import { resolvePackagePath } from '../host/paths.ts';
 
 let cached: Buffer | undefined;
 
@@ -19,7 +18,7 @@ let cached: Buffer | undefined;
 export function readSettingsIcon(): Buffer | undefined {
   if (cached) return cached;
   try {
-    cached = readFileSync(join(PACKAGE_ROOT, 'assets', 'logo.png'));
+    cached = readFileSync(resolvePackagePath('assets', 'logo.png'));
     return cached;
   } catch {
     return undefined;

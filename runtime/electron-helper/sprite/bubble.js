@@ -124,42 +124,161 @@ Object.assign(PetSprite.prototype, {
       this.bubble.appendChild(line);
     } else if (slot === 'update') {
       const info = this.updateInfo;
-      const line = document.createElement('div');
-      line.className = 'pet-bub-row';
-      line.textContent = '发现米饭新版本 v' + info.latestVersion + ' 啦（当前 v' + info.currentVersion + '）喵～';
-      this.bubble.appendChild(line);
-      if (info.notes) {
-        const sub = document.createElement('div');
-        sub.className = 'pet-bub-row pet-bub-sub';
-        sub.textContent = String(info.notes).split('\n')[0].slice(0, 60);
-        this.bubble.appendChild(sub);
-      }
-      const actions = document.createElement('div');
-      actions.className = 'pet-bub-actions';
-      const downloadBtn = document.createElement('button');
-      downloadBtn.type = 'button';
-      downloadBtn.className = 'pet-bub-btn is-primary';
-      downloadBtn.textContent = '前往下载';
-      downloadBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (window.petBridge && typeof window.petBridge.openExternalRelease === 'function') {
-          window.petBridge.openExternalRelease(info.releaseUrl);
+      const hot = this.hotUpdateState;
+      const formatBytes = (bytes) => {
+        const n = Number(bytes);
+        if (!Number.isFinite(n) || n <= 0) return '';
+        if (n < 1024 * 1024) return Math.max(1, Math.round(n / 1024)) + ' KB';
+        return (n / (1024 * 1024)).toFixed(1) + ' MB';
+      };
+      const hotBusy =
+        hot &&
+        (hot.phase === 'checking' ||
+          hot.phase === 'downloading' ||
+          hot.phase === 'verifying' ||
+          hot.phase === 'extracting');
+
+      if (hotBusy) {
+        const line = document.createElement('div');
+        line.className = 'pet-bub-row';
+        const total = Number(hot.totalBytes) || 0;
+        const done = Number(hot.downloadedBytes) || 0;
+        const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
+        const pctText = total > 0 ? ' ' + pct + '%（' + formatBytes(done) + '/' + formatBytes(total) + '）' : '';
+        line.textContent = (hot.message || '正在下载热更新…') + pctText;
+        this.bubble.appendChild(line);
+        const actions = document.createElement('div');
+        actions.className = 'pet-bub-actions';
+        const hideBtn = document.createElement('button');
+        hideBtn.type = 'button';
+        hideBtn.className = 'pet-bub-btn';
+        hideBtn.textContent = '后台继续';
+        hideBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.hideUpdateNotice();
+        });
+        actions.appendChild(hideBtn);
+        this.bubble.appendChild(actions);
+      } else if (hot && hot.phase === 'ready' && hot.canRestart) {
+        const line = document.createElement('div');
+        line.className = 'pet-bub-row';
+        line.textContent = hot.message || 'v' + info.latestVersion + ' 已准备就绪，重启后立即生效 喵～';
+        this.bubble.appendChild(line);
+        const actions = document.createElement('div');
+        actions.className = 'pet-bub-actions';
+        const restartBtn = document.createElement('button');
+        restartBtn.type = 'button';
+        restartBtn.className = 'pet-bub-btn is-primary';
+        restartBtn.textContent = '立即重启';
+        restartBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const handler = this.updateHotRestartHandler;
+          if (typeof handler === 'function') void handler();
+        });
+        const laterBtn = document.createElement('button');
+        laterBtn.type = 'button';
+        laterBtn.className = 'pet-bub-btn';
+        laterBtn.textContent = '稍后重启';
+        laterBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.hideUpdateNotice();
+        });
+        actions.append(restartBtn, laterBtn);
+        this.bubble.appendChild(actions);
+      } else if (hot && hot.phase === 'error') {
+        const line = document.createElement('div');
+        line.className = 'pet-bub-err';
+        line.textContent = hot.message || '热更新失败，请手动下载安装包';
+        this.bubble.appendChild(line);
+        const actions = document.createElement('div');
+        actions.className = 'pet-bub-actions';
+        const downloadBtn = document.createElement('button');
+        downloadBtn.type = 'button';
+        downloadBtn.className = 'pet-bub-btn is-primary';
+        downloadBtn.textContent = '前往下载';
+        downloadBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (window.petBridge && typeof window.petBridge.openExternalRelease === 'function') {
+            window.petBridge.openExternalRelease(info.releaseUrl);
+          }
+          this.hideUpdateNotice();
+        });
+        const closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.className = 'pet-bub-btn';
+        closeBtn.textContent = '关闭';
+        closeBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.hideUpdateNotice();
+        });
+        actions.append(downloadBtn, closeBtn);
+        this.bubble.appendChild(actions);
+      } else {
+        const line = document.createElement('div');
+        line.className = 'pet-bub-row';
+        line.textContent = '发现米饭新版本 v' + info.latestVersion + ' 啦（当前 v' + info.currentVersion + '）喵～';
+        this.bubble.appendChild(line);
+        if (info.notes) {
+          const sub = document.createElement('div');
+          sub.className = 'pet-bub-row pet-bub-sub';
+          sub.textContent = String(info.notes).split('\n')[0].slice(0, 60);
+          this.bubble.appendChild(sub);
+        } else if (!info.hotUpdateAvailable && info.hotUpdateReason) {
+          const sub = document.createElement('div');
+          sub.className = 'pet-bub-row pet-bub-sub';
+          sub.textContent = String(info.hotUpdateReason);
+          this.bubble.appendChild(sub);
         }
-        this.hideUpdateNotice();
-      });
-      const ignoreBtn = document.createElement('button');
-      ignoreBtn.type = 'button';
-      ignoreBtn.className = 'pet-bub-btn';
-      ignoreBtn.textContent = '忽略此版本';
-      ignoreBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const handler = this.updateIgnoreHandler;
-        const ver = info.latestVersion;
-        this.hideUpdateNotice();
-        if (typeof handler === 'function') void handler(ver);
-      });
-      actions.append(downloadBtn, ignoreBtn);
-      this.bubble.appendChild(actions);
+        const actions = document.createElement('div');
+        actions.className = 'pet-bub-actions';
+        if (info.hotUpdateAvailable && typeof this.updateHotApplyHandler === 'function') {
+          const hotBtn = document.createElement('button');
+          hotBtn.type = 'button';
+          hotBtn.className = 'pet-bub-btn is-primary';
+          const sizeLabel = formatBytes(info.hotUpdateBytes);
+          hotBtn.textContent = sizeLabel ? '一键热更新（' + sizeLabel + '）' : '一键热更新';
+          hotBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (this.updateTimer !== undefined && this.updateTimer !== null) {
+              window.clearTimeout(this.updateTimer);
+              this.updateTimer = null;
+            }
+            const handler = this.updateHotApplyHandler;
+            this.setHotUpdateProgress({
+              phase: 'checking',
+              downloadedBytes: 0,
+              totalBytes: info.hotUpdateBytes || 0,
+              message: '正在准备热更新…',
+            });
+            if (typeof handler === 'function') void handler(info.latestVersion);
+          });
+          actions.appendChild(hotBtn);
+        }
+        const downloadBtn = document.createElement('button');
+        downloadBtn.type = 'button';
+        downloadBtn.className = info.hotUpdateAvailable ? 'pet-bub-btn' : 'pet-bub-btn is-primary';
+        downloadBtn.textContent = '前往下载';
+        downloadBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (window.petBridge && typeof window.petBridge.openExternalRelease === 'function') {
+            window.petBridge.openExternalRelease(info.releaseUrl);
+          }
+          this.hideUpdateNotice();
+        });
+        const ignoreBtn = document.createElement('button');
+        ignoreBtn.type = 'button';
+        ignoreBtn.className = 'pet-bub-btn';
+        ignoreBtn.textContent = '忽略此版本';
+        ignoreBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const handler = this.updateIgnoreHandler;
+          const ver = info.latestVersion;
+          this.hideUpdateNotice();
+          if (typeof handler === 'function') void handler(ver);
+        });
+        actions.append(downloadBtn, ignoreBtn);
+        this.bubble.appendChild(actions);
+      }
     } else if (slot === 'whisper') {
       // 配图（shared 生成的 <img> + 共用样式）：先看图再读话
       if (whisperImg) this.bubble.appendChild(whisperImg);
@@ -371,8 +490,8 @@ Object.assign(PetSprite.prototype, {
     return wrap;
   },
 
-  /** 展示「发现新版本」操作气泡（25 秒后自动收起；点按钮后立刻收起）。 */
-  showUpdateNotice(info, onIgnore) {
+  /** 展示「发现新版本」操作气泡（25 秒后自动收起；进行热更新或点按钮后立刻收起/接管）。 */
+  showUpdateNotice(info, handlersOrIgnore) {
     if (!info || !info.latestVersion) return;
     if (this.updateTimer !== undefined && this.updateTimer !== null) {
       window.clearTimeout(this.updateTimer);
@@ -380,12 +499,39 @@ Object.assign(PetSprite.prototype, {
     }
     this.updateOn = true;
     this.updateInfo = info;
-    this.updateIgnoreHandler = typeof onIgnore === 'function' ? onIgnore : null;
+    this.hotUpdateState = null;
+    if (typeof handlersOrIgnore === 'function') {
+      this.updateIgnoreHandler = handlersOrIgnore;
+      this.updateHotApplyHandler = null;
+      this.updateHotRestartHandler = null;
+    } else if (handlersOrIgnore && typeof handlersOrIgnore === 'object') {
+      this.updateIgnoreHandler = typeof handlersOrIgnore.onIgnore === 'function' ? handlersOrIgnore.onIgnore : null;
+      this.updateHotApplyHandler =
+        typeof handlersOrIgnore.onHotApply === 'function' ? handlersOrIgnore.onHotApply : null;
+      this.updateHotRestartHandler =
+        typeof handlersOrIgnore.onHotRestart === 'function' ? handlersOrIgnore.onHotRestart : null;
+    } else {
+      this.updateIgnoreHandler = null;
+      this.updateHotApplyHandler = null;
+      this.updateHotRestartHandler = null;
+    }
     this.renderBubble();
     this.updateTimer = window.setTimeout(() => {
       this.updateTimer = null;
       this.hideUpdateNotice();
     }, 25000);
+  },
+
+  /** 更新热更新进度并在「发现新版本」气泡内实时重绘。 */
+  setHotUpdateProgress(hotState) {
+    this.hotUpdateState = hotState || null;
+    if (this.updateTimer !== undefined && this.updateTimer !== null) {
+      window.clearTimeout(this.updateTimer);
+      this.updateTimer = null;
+    }
+    if (this.updateOn) {
+      this.renderBubble();
+    }
   },
 
   /** 收起「发现新版本」气泡并恢复底层气泡展示。 */
@@ -397,7 +543,10 @@ Object.assign(PetSprite.prototype, {
     if (!this.updateOn && !this.updateInfo) return;
     this.updateOn = false;
     this.updateInfo = null;
+    this.hotUpdateState = null;
     this.updateIgnoreHandler = null;
+    this.updateHotApplyHandler = null;
+    this.updateHotRestartHandler = null;
     this.renderBubble();
   },
 });

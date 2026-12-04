@@ -10,6 +10,7 @@
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import type { HotUpdateManager } from '../host/hot-update/manager.ts';
 import type { UpdateChecker } from '../host/update-check.ts';
 import type { RegisteredRoute } from '../standalone/context.ts';
 import { boundedRequest, MAX_REQUEST_BYTES, MAX_SETTINGS_BYTES } from '../standalone/request-body.ts';
@@ -17,6 +18,9 @@ import { rejectRequest, type RequestSecurity } from '../standalone/request-secur
 import {
   balanceHandler,
   checkUpdateHandler,
+  hotUpdateApplyHandler,
+  hotUpdateRestartHandler,
+  hotUpdateStatusHandler,
   ignoreUpdateHandler,
   modelsHandler,
   resolveUpdateChecker,
@@ -45,7 +49,17 @@ interface RouterDeps {
   updateChecker?: UpdateChecker;
   /** 可选：更新状态持久化文件路径。 */
   updateStateFile?: string;
+  /** 可选：热更新管理器。 */
+  hotUpdate?: HotUpdateManager;
 }
+
+const UPDATE_ROUTE_PATHS = new Set([
+  '/standalone-ai/check-update',
+  '/standalone-ai/update-ignore',
+  '/standalone-ai/hot-update/apply',
+  '/standalone-ai/hot-update/status',
+  '/standalone-ai/hot-update/restart',
+]);
 
 /**
  * 启动本机服务并返回实际端口与关闭函数。
@@ -70,11 +84,15 @@ export function startRouter(
   const checkUpdate = checkUpdateHandler({
     currentVersion: deps.currentVersion,
     checker,
+    hotUpdate: deps.hotUpdate,
   });
   const ignoreUpdate = ignoreUpdateHandler({
     currentVersion: deps.currentVersion,
     checker,
   });
+  const hotUpdateApply = hotUpdateApplyHandler(deps.hotUpdate);
+  const hotUpdateStatus = hotUpdateStatusHandler(deps.hotUpdate);
+  const hotUpdateRestart = hotUpdateRestartHandler(deps.hotUpdate);
   /** 独立模式自带的 AI 路由：路径即处理器的查表，条目再多也不会把分支嵌套加深。 */
   const aiRoutes: Record<string, typeof settings> = {
     '/standalone-ai/settings': settings,
@@ -84,6 +102,9 @@ export function startRouter(
     '/standalone-ai/balance': balance,
     '/standalone-ai/check-update': checkUpdate,
     '/standalone-ai/update-ignore': ignoreUpdate,
+    '/standalone-ai/hot-update/apply': hotUpdateApply,
+    '/standalone-ai/hot-update/status': hotUpdateStatus,
+    '/standalone-ai/hot-update/restart': hotUpdateRestart,
   };
   let boundPort = 0;
 
@@ -100,8 +121,7 @@ export function startRouter(
         ? url.pathname === candidate.path
         : url.pathname === candidate.path || url.pathname.startsWith(`${candidate.path}/`),
     );
-    const isUpdateRoute =
-      url.pathname === '/standalone-ai/check-update' || url.pathname === '/standalone-ai/update-ignore';
+    const isUpdateRoute = UPDATE_ROUTE_PATHS.has(url.pathname);
     // 插件路由与桌宠更新检查/忽略接口接受来自 file 渲染端的请求，且仍需它自己的凭证。
     if (!deps.security.authorize(req, res, !!route || isUpdateRoute)) return;
     const method = req.method ?? 'GET';
@@ -158,7 +178,7 @@ export function startRouter(
       }
       const aiHandler = aiRoutes[url.pathname];
       if (aiHandler) {
-        if (url.pathname === '/standalone-ai/check-update' || url.pathname === '/standalone-ai/update-ignore') {
+        if (UPDATE_ROUTE_PATHS.has(url.pathname)) {
           res.setHeader('access-control-allow-origin', '*');
         }
         await aiHandler(request, res);

@@ -6,6 +6,7 @@
  * 两条泵的生命周期跟着窗口：建窗起跑，`closed` 时停止并清句柄——泵自己不清，因为同一窗口上还有别的清理。
  * @module dsh-pet/runtime/electron-helper/main/windows
  */
+const fs = require('node:fs');
 const path = require('node:path');
 const { pointerZone, decideWindowIgnore, leavesBody } = require('../pointer-target.js');
 const { TOPMOST_WATCHDOG_ENABLED, TOPMOST_WATCHDOG_TICK_MS } = require('../topmost-watchdog.js');
@@ -221,7 +222,12 @@ function createWindows({
       alwaysOnTop: true,
       skipTaskbar: true,
       // 任务栏按钮万一还是冒出来（唤醒后重建），至少显示宠物图标而不是 Electron 默认原子图
-      icon: path.join(helperDir, '..', '..', 'assets', 'logo.png'),
+      icon: (() => {
+        const primary = path.join(helperDir, '..', '..', 'assets', 'logo.png');
+        if (fs.existsSync(primary) || !process.env.DSH_PET_BUNDLED_ROOT) return primary;
+        const fallback = path.join(process.env.DSH_PET_BUNDLED_ROOT, 'assets', 'logo.png');
+        return fs.existsSync(fallback) ? fallback : primary;
+      })(),
       resizable: false,
       hasShadow: false,
       // 可聚焦：对话输入框/菜单需要焦点才能打字；显示用 showInactive()，不打断其它应用

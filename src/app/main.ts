@@ -6,14 +6,17 @@
  * @module dsh-pet/src/app/main
  */
 
+import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { flattenPetList, readAllConfig } from '../host/config.ts';
 import { dshHomeDir } from '../host/helper-process.ts';
+import { createHotUpdateManager } from '../host/hot-update/manager.ts';
 import { apply } from '../host/index.ts';
 import { createFileLogger, setDefaultLogger } from '../host/log-file.ts';
+import { BUNDLED_ROOT, resolvePackagePath } from '../host/paths.ts';
 import { createStandaloneAi } from '../standalone/ai-provider.ts';
 import { packageVersion } from '../standalone/check.ts';
 import { createStandaloneContext, type RegisteredRoute } from '../standalone/context.ts';
@@ -21,6 +24,7 @@ import { configPathsFor } from '../standalone/options.ts';
 import { createRequestSecurity } from '../standalone/request-security.ts';
 import { writeStandaloneRuntime } from '../standalone/runtime-state.ts';
 
+import type { CoreBootOptions } from './bootstrap.ts';
 import { installDesktopAuth, type DesktopSession } from './desktop-auth.ts';
 import { startRouter } from './router.ts';
 import { ROUTE_SEGMENT } from '../shared/constants.ts';
@@ -51,25 +55,29 @@ const { app, session } = createRequire(import.meta.url)('electron') as {
 /** 包根目录：与 helper-process.ts 的 packageRoot 同一口径（模块所在目录的上一级） */
 const here = dirname(fileURLToPath(import.meta.url));
 const packageRoot = resolve(here, '..');
-const helperMain = join(packageRoot, 'runtime', 'electron-helper', 'main.js');
 
 const log = (message: string): void => console.log(`[mifan-pet-app] ${message}`);
 
-/** 单实例：第二次双击直接退出（共用 userData 的 Chromium profile 会互踢） */
-const locked = app.requestSingleInstanceLock();
-if (!locked) {
-  app.exit(0);
-} else {
-  await boot();
+function resolveEffectiveVersion(bundledRoot: string): string {
+  const pkgPath = resolvePackagePath('package.json');
+  const ver = packageVersion(resolve(pkgPath, '..'));
+  if (ver && ver !== '0.0.0') return ver;
+  return packageVersion(bundledRoot);
 }
 
 /**
- * 启动应用。
+ * 启动应用核心（由不可变引导入口 bootstrap.ts 在完成单实例锁与热更新选路后调用）。
  *
  * 外层必须 `await`：端口要在 `require(helperMain)` 之前确定（Helper 在 ready 回调里就要用配置地址），
  * 而 Helper 又必须在 ready 之前被 require（内部有 `app.commandLine.appendSwitch`，ready 后再加不生效）。
  */
-async function boot(): Promise<void> {
+export async function bootApp(options?: CoreBootOptions): Promise<void> {
+  const bundledRoot = options?.bundledRoot ?? BUNDLED_ROOT;
+  const bundledVersion = packageVersion(bundledRoot);
+  const currentVersion = resolveEffectiveVersion(bundledRoot);
+  const configRoot = existsSync(join(packageRoot, 'assets', 'config.jsonc')) ? packageRoot : bundledRoot;
+  const helperMain = resolvePackagePath('runtime', 'electron-helper', 'main.js');
+  const helperIndexHtml = resolvePackagePath('runtime', 'electron-helper', 'index.html');
   // 独立应用没有控制台：插件日志、standalone 日志与同进程 Helper/渲染端的 console 全部落盘。
   // 原始 console 方法要先快照——包装后的 console 会转给文件 logger，logger 的 base 必须指向原始方法，
   // 否则 logger → console → logger 无限递归。
@@ -114,14 +122,40 @@ async function boot(): Promise<void> {
     authenticatedUrl: security.authenticatedUrl,
   });
 
+  const hotUpdate = createHotUpdateManager({
+    dshHome: dshHomeDir(),
+    bundledRoot,
+    bundledVersion,
+    activeOverlayVersion: options?.activeOverlayVersion ?? null,
+    electronVersion: process.versions.electron || '0.0.0',
+    getMirrorConfig: () => {
+      try {
+        const mainCfg = readAllConfig(configPathsFor(configRoot, dshHomeDir())).main;
+        return {
+          enabled: mainCfg?.updateMirrorEnabled === true,
+          url: typeof mainCfg?.updateMirrorUrl === 'string' ? mainCfg.updateMirrorUrl : '',
+        };
+      } catch {
+        return { enabled: false, url: '' };
+      }
+    },
+    onRestart: options?.relaunchApp,
+    log,
+  });
+
+  const buildStatus = (boundPort: number): Record<string, unknown> =>
+    status(boundPort, configRoot, currentVersion, bundledVersion, options?.activeOverlayVersion ?? null);
+  const buildLandingPage = (boundPort: number): string => landingPage(boundPort, buildStatus(boundPort));
+
   const server = await startRouter(routes, {
     security,
     ai,
     log,
-    status,
-    landingPage,
-    currentVersion: packageVersion(packageRoot),
+    status: buildStatus,
+    landingPage: buildLandingPage,
+    currentVersion,
     updateStateFile: join(dshHomeDir(), 'dsh-pet', 'update-state.json'),
+    hotUpdate,
   });
   port = server.port;
   const origin = `http://127.0.0.1:${port}`;
@@ -154,8 +188,8 @@ async function boot(): Promise<void> {
   log(`apply() 完成：routes=${routes.length} 失败=${context.failures.length}`);
 
   // helper 读它决定建几个窗口与 macOS 是否显示 Dock 图标；读不到时各自回落默认
-  process.env.DSH_PET_PETS = JSON.stringify(desktopPets());
-  process.env.DSH_PET_SHOW_DOCK = readShowDockFlag() ? '1' : '0';
+  process.env.DSH_PET_PETS = JSON.stringify(desktopPets(configRoot));
+  process.env.DSH_PET_SHOW_DOCK = readShowDockFlag(configRoot) ? '1' : '0';
 
   // 同进程跑 Helper：建窗、托盘、IPC、碰撞都在它内部完成（CJS，需要 require）。
   // 渲染端日志必须转出来——打包后的应用没有控制台，渲染端报错只会表现成「窗口透明」。
@@ -166,12 +200,8 @@ async function boot(): Promise<void> {
   });
   // 必须早于 Helper 的 whenReady 回调建出 file 渲染页。
   void app.whenReady().then(() => {
-    installDesktopAuth(
-      session.defaultSession,
-      origin,
-      join(packageRoot, 'runtime/electron-helper/index.html'),
-      security.token,
-    );
+    installDesktopAuth(session.defaultSession, origin, helperIndexHtml, security.token);
+    options?.markHealthy?.();
   });
   process.env.DSH_PET_APP_TOKEN = security.token;
   try {
@@ -200,9 +230,9 @@ async function boot(): Promise<void> {
  * 桌面可见宠物清单（[{id,size}]）。
  * 与 `src/host/index.ts` 的 isDesktopVisible 同口径：display 含 desktop/both 才建窗。
  */
-function desktopPets(): Array<{ id: string; size: number }> {
+function desktopPets(configRoot: string): Array<{ id: string; size: number }> {
   try {
-    const pets = flattenPetList(readAllConfig(configPathsFor(packageRoot, dshHomeDir())));
+    const pets = flattenPetList(readAllConfig(configPathsFor(configRoot, dshHomeDir())));
     const desktop = pets
       .filter((pet) => pet.display === 'desktop' || pet.display === 'both')
       .map((pet) => ({ id: String(pet.id), size: Number(pet.size) }));
@@ -215,17 +245,23 @@ function desktopPets(): Array<{ id: string; size: number }> {
 }
 
 /** 读取 macOS Dock 图标显示开关（默认 true）。 */
-function readShowDockFlag(): boolean {
+function readShowDockFlag(configRoot: string): boolean {
   try {
-    return readAllConfig(configPathsFor(packageRoot, dshHomeDir())).main?.showDockIcon !== false;
+    return readAllConfig(configPathsFor(configRoot, dshHomeDir())).main?.showDockIcon !== false;
   } catch {
     return true;
   }
 }
 
 /** 状态接口与落地页共用的数据源；配置读不出来时如实显示 0 只，不让页面 500。 */
-function status(port: number): Record<string, unknown> {
-  const paths = configPathsFor(packageRoot, dshHomeDir());
+function status(
+  port: number,
+  configRoot: string,
+  currentVersion: string,
+  bundledVersion: string,
+  activeOverlayVersion: string | null,
+): Record<string, unknown> {
+  const paths = configPathsFor(configRoot, dshHomeDir());
   let pets: Array<Record<string, unknown>> = [];
   try {
     pets = flattenPetList(readAllConfig(paths));
@@ -234,7 +270,9 @@ function status(port: number): Record<string, unknown> {
   }
   return {
     name: 'dsh-pet-app',
-    version: packageVersion(packageRoot),
+    version: currentVersion,
+    bundledVersion,
+    activeOverlayVersion,
     pid: process.pid,
     port,
     pluginRoot: packageRoot,
@@ -244,8 +282,7 @@ function status(port: number): Record<string, unknown> {
 }
 
 /** 落地页：配置项只能改文件，可视化配置在 /standalone-ai/（需令牌）。 */
-function landingPage(port: number): string {
-  const info = status(port);
+function landingPage(port: number, info: Record<string, unknown>): string {
   const pets = (info.pets as Array<Record<string, unknown>>) ?? [];
   const petLines = pets.length
     ? pets

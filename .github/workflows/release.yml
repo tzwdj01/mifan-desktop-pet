@@ -90,8 +90,38 @@ jobs:
             dist-app/*.blockmap
           if-no-files-found: error
 
+  build-hot-update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build bundle
+        run: npm run build
+
+      - name: Build hot-update delta archives
+        env:
+          HOT_UPDATE_ED25519_PRIVATE_KEY: ${{ secrets.HOT_UPDATE_ED25519_PRIVATE_KEY }}
+        run: node scripts/build-hot-update.mjs --out dist-hot-update
+
+      - name: Upload hot-update artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: mifan-hot-update
+          path: dist-hot-update/*
+          if-no-files-found: error
+
   release:
-    needs: [build-mac, build-win]
+    needs: [build-mac, build-win, build-hot-update]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:

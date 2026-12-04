@@ -9,8 +9,14 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { publicSettings, validateSettings, type StandaloneSettingsService } from '../settings.ts';
 import { type IncomingMessage, type ServerResponse } from 'node:http';
+import type { HotUpdateManager } from '../../host/hot-update/manager.ts';
 import { PACKAGE_ROOT } from '../../host/paths.ts';
-import { createUpdateChecker, RELEASES_PAGE_URL, type UpdateChecker } from '../../host/update-check.ts';
+import {
+  createUpdateChecker,
+  RELEASES_PAGE_URL,
+  type UpdateChecker,
+  type UpdateCheckResult,
+} from '../../host/update-check.ts';
 import { UPDATE_CHECK_INTERVAL_SET } from '../../host/config/constants.ts';
 import { rejectRequest } from '../request-security.ts';
 import type { ModelDiscoveryInput } from '../ai-provider/types.ts';
@@ -215,16 +221,18 @@ export function resolveUpdateChecker(options?: {
 /**
  * 创建 GitHub Releases 检查更新处理器（GET `?force=1` / `?cachedOnly=1` / `?intervalHours=`）。
  *
- * @param options - 可选当前版本号、状态文件路径或自定义检查器（单测注入）。
+ * @param options - 可选当前版本号、状态文件路径、自定义检查器或热更新管理器。
  * @returns 处理请求的异步函数。
  */
 export function checkUpdateHandler(options?: {
   currentVersion?: string;
   checker?: UpdateChecker;
   stateFile?: string;
+  hotUpdate?: HotUpdateManager;
 }): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
   const fallbackVersion = options?.currentVersion ?? readCurrentPackageVersion();
   const checker = resolveUpdateChecker(options);
+  const hotUpdate = options?.hotUpdate;
   return async (req, res) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       rejectRequest(res, 405, '仅支持 GET');
@@ -249,13 +257,33 @@ export function checkUpdateHandler(options?: {
       /* 忽略畸形查询参数，按非强制处理 */
     }
     if (cachedOnly) {
-      const status = checker.status
-        ? checker.status()
+      const status: UpdateCheckResult = checker.status
+        ? { ...checker.status() }
         : { ok: true, currentVersion: fallbackVersion, hasUpdate: false, releaseUrl: RELEASES_PAGE_URL };
+      if (hotUpdate) {
+        const hot = hotUpdate.status();
+        status.hotUpdatePhase = hot.phase;
+        if (hot.readyVersion && status.latestVersion && hot.readyVersion === status.latestVersion) {
+          status.hotUpdateAvailable = true;
+        }
+      }
       sendJson(res, 200, status);
       return;
     }
-    const result = await checker.check(force, ttlOverrideMs);
+    const result: UpdateCheckResult = { ...(await checker.check(force, ttlOverrideMs)) };
+    if (hotUpdate) {
+      if (result.ok && result.hasUpdate && result.latestVersion) {
+        try {
+          const probe = await hotUpdate.probeVersion(result.latestVersion);
+          result.hotUpdateAvailable = probe.hotUpdateAvailable;
+          if (probe.hotUpdateBytes !== undefined) result.hotUpdateBytes = probe.hotUpdateBytes;
+          if (probe.hotUpdateReason) result.hotUpdateReason = probe.hotUpdateReason;
+        } catch {
+          result.hotUpdateAvailable = false;
+        }
+      }
+      result.hotUpdatePhase = hotUpdate.status().phase;
+    }
     sendJson(res, 200, result);
   };
 }
@@ -299,5 +327,112 @@ export function ignoreUpdateHandler(options?: {
     } catch {
       rejectRequest(res, 400, '请求格式无效');
     }
+  };
+}
+
+/** 查询当前热更新状态（GET /standalone-ai/hot-update/status）。 */
+export function hotUpdateStatusHandler(
+  hotUpdate?: HotUpdateManager,
+): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
+  return async (req, res) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      rejectRequest(res, 405, '仅支持 GET');
+      return;
+    }
+    if (!hotUpdate) {
+      sendJson(res, 200, {
+        phase: 'idle',
+        downloadedBytes: 0,
+        totalBytes: 0,
+        bundledVersion: readCurrentPackageVersion(),
+        activeOverlayVersion: null,
+        canRestart: false,
+      });
+      return;
+    }
+    sendJson(res, 200, hotUpdate.status());
+  };
+}
+
+/** 触发增量热更新下载、验签校验与落盘切换（POST /standalone-ai/hot-update/apply）。 */
+export function hotUpdateApplyHandler(
+  hotUpdate?: HotUpdateManager,
+): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
+  return async (req, res) => {
+    if (req.method !== 'POST') {
+      rejectRequest(res, 405, '仅支持 POST');
+      return;
+    }
+    let version: string | undefined;
+    try {
+      const body = await readJsonBody(req);
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        rejectRequest(res, 400, '请求格式无效');
+        return;
+      }
+      const rawVer = (body as { version?: unknown }).version;
+      if (rawVer !== undefined && typeof rawVer !== 'string') {
+        rejectRequest(res, 400, '版本号格式无效');
+        return;
+      }
+      if (typeof rawVer === 'string' && rawVer.trim()) {
+        version = rawVer.trim().replace(/^v/i, '');
+      }
+    } catch {
+      rejectRequest(res, 400, '请求格式无效');
+      return;
+    }
+    if (!hotUpdate) {
+      sendJson(res, 200, {
+        phase: 'error',
+        downloadedBytes: 0,
+        totalBytes: 0,
+        bundledVersion: readCurrentPackageVersion(),
+        activeOverlayVersion: null,
+        canRestart: false,
+        message: '当前运行模式不支持应用内热更新，请下载全量安装包',
+      });
+      return;
+    }
+    let wait = false;
+    try {
+      const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+      const flag = url.searchParams.get('wait');
+      wait = flag === '1' || flag === 'true';
+    } catch {
+      /* 忽略畸形查询参数 */
+    }
+    const task = hotUpdate.applyUpdate(version);
+    if (wait) {
+      sendJson(res, 200, await task);
+      return;
+    }
+    void task.catch(() => undefined);
+    sendJson(res, 200, hotUpdate.status());
+  };
+}
+
+/** 热更新落盘就绪后立即重启应用（POST /standalone-ai/hot-update/restart）。 */
+export function hotUpdateRestartHandler(
+  hotUpdate?: HotUpdateManager,
+): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
+  return async (req, res) => {
+    if (req.method !== 'POST') {
+      rejectRequest(res, 405, '仅支持 POST');
+      return;
+    }
+    if (!hotUpdate) {
+      sendJson(res, 200, { ok: false, message: '当前运行模式不支持自动重启' });
+      return;
+    }
+    if (!hotUpdate.status().canRestart) {
+      sendJson(res, 409, { ok: false, message: '尚未有已就绪的热更新版本' });
+      return;
+    }
+    const restarted = hotUpdate.restart();
+    sendJson(res, 200, {
+      ok: restarted,
+      message: restarted ? '正在重启米饭以切换新版本…' : '当前环境无法自动重启，请手动重新打开应用',
+    });
   };
 }

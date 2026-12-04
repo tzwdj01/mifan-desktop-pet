@@ -13,6 +13,7 @@ import { isValidSizePercent } from '../../shared/pet-size.ts';
 import type { ConfigPaths } from './constants.ts';
 import { fontValid, modelSelectionValid, physicsValid, roamValid, topFieldValid } from './validate.ts';
 import { actionPacksValid, normalizeActionPacks } from '../action-packs.ts';
+import { isValidMirrorUrl, normalizeMirrorUrl } from '../hot-update/manifest.ts';
 import type { MemoryConfig } from '../../shared/memory.ts';
 
 /**
@@ -151,6 +152,10 @@ export function saveUserConfig(
   ) {
     return null;
   }
+  const ume = o.updateMirrorEnabled;
+  if (ume !== undefined && typeof ume !== 'boolean') return null;
+  const umu = o.updateMirrorUrl;
+  if (umu !== undefined && !isValidMirrorUrl(umu)) return null;
   // physics（拖拽抛掷手感，设置页「物理」区可图形化编辑）：整段校验——physicsValid 与读取侧
   // 是同一份规则（gravity/groundFriction ≥ 0、restitution ∈ [0,1]、throwPower > 0、两个布尔）。
   // 传了就按白名单写入；没传则走下面的透传保留（用户手改的值原样不动）。
@@ -234,6 +239,8 @@ export function saveUserConfig(
   if (sdi !== undefined) outConfig.showDockIcon = sdi;
   if (uce !== undefined) outConfig.updateCheckEnabled = uce;
   if (ucih !== undefined) outConfig.updateCheckIntervalHours = ucih;
+  if (ume !== undefined) outConfig.updateMirrorEnabled = ume;
+  if (typeof umu === 'string') outConfig.updateMirrorUrl = normalizeMirrorUrl(umu);
   if (ph !== undefined) outConfig.physics = ph;
   if (aw !== undefined) outConfig.animationWeights = cleanWeights(aw as Record<string, unknown>);
   if (fo !== undefined) outConfig.font = fo;
@@ -269,6 +276,8 @@ export function saveUserConfig(
   if (sdi !== undefined) bodyOwned.add('showDockIcon');
   if (uce !== undefined) bodyOwned.add('updateCheckEnabled');
   if (ucih !== undefined) bodyOwned.add('updateCheckIntervalHours');
+  if (ume !== undefined) bodyOwned.add('updateMirrorEnabled');
+  if (typeof umu === 'string') bodyOwned.add('updateMirrorUrl');
   if (ph !== undefined) bodyOwned.add('physics');
   if (aw !== undefined) bodyOwned.add('animationWeights');
   if (fo !== undefined) bodyOwned.add('font');

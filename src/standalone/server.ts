@@ -10,6 +10,9 @@ export type { StandaloneServer, StandaloneServerOptions } from './server/options
 export {
   balanceHandler,
   checkUpdateHandler,
+  hotUpdateApplyHandler,
+  hotUpdateRestartHandler,
+  hotUpdateStatusHandler,
   ignoreUpdateHandler,
   modelsHandler,
   resolveUpdateChecker,

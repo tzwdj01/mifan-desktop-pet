@@ -7,8 +7,7 @@
  */
 import { flattenPetList, readAllConfig } from '../config.ts';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { PACKAGE_ROOT } from '../paths.ts';
+import { resolvePackagePath } from '../paths.ts';
 import { queryBalance } from '../balance/index.ts';
 import { credentialRef } from '@deepseek-ai/dsh-credentials';
 import { clampPeriodSec } from './period.ts';
@@ -54,7 +53,7 @@ export function createBalancePoll(deps: BalancePollInput) {
   const accountClientMetadata = (): { version: string; locale: string; timezoneOffsetSeconds: number } => {
     let version = '0.0.0';
     try {
-      const raw = JSON.parse(readFileSync(join(PACKAGE_ROOT, 'package.json'), 'utf8')) as { version?: unknown };
+      const raw = JSON.parse(readFileSync(resolvePackagePath('package.json'), 'utf8')) as { version?: unknown };
       if (typeof raw.version === 'string' && raw.version.length > 0) version = raw.version;
     } catch {
       // 读不到不影响查询：version 只是平台侧的来源标识

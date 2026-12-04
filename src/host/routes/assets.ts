@@ -6,13 +6,21 @@
  * @module dsh-pet/src/host/routes/assets
  */
 import { join } from 'node:path';
-import { PACKAGE_ROOT } from '../paths.ts';
+import { BUNDLED_ROOT, OVERLAY_ACTIVE, packageSearchDirs } from '../paths.ts';
 import { MIME, resolveAsset, resolveExisting } from '../http.ts';
 import { isValidPetId } from '../config.ts';
 import { petAvatarFile } from '../pet-avatar.ts';
 import { existsSync } from 'node:fs';
 import type { PetRouteDeps, RouteInput } from './types.ts';
 import type { RouteResult } from '../http.ts';
+
+function resolveInPackageDirs(segments: readonly string[], rel: string): string | undefined {
+  for (const dir of packageSearchDirs(...segments)) {
+    const hit = resolveExisting(dir, rel);
+    if (hit !== undefined) return hit;
+  }
+  return undefined;
+}
 
 /** 静态素材领域：未命中返回 undefined，命中返回应答。 */
 export async function handleAssetsRoutes(deps: PetRouteDeps, input: RouteInput): Promise<RouteResult | undefined> {
@@ -42,14 +50,13 @@ export async function handleAssetsRoutes(deps: PetRouteDeps, input: RouteInput):
       const own = petAvatarFile(petConfigDir, assetRoot);
       if (own !== undefined) return { kind: 'file', file: own.file, contentType: own.contentType };
     }
-    const logo = resolveExisting(join(PACKAGE_ROOT, 'assets'), 'logo.png');
+    const logo = resolveInPackageDirs(['assets'], 'logo.png');
     if (logo === undefined) return { kind: 'text', status: 404, body: 'dsh-pet: logo not found' };
     return { kind: 'file', file: logo, contentType: MIME['.png'] ?? 'image/png' };
   }
 
   if (scope === 'font') {
-    const fontRoot = join(PACKAGE_ROOT, 'assets', 'fonts');
-    const fontFile = resolveExisting(fontRoot, restParts.join('/'));
+    const fontFile = resolveInPackageDirs(['assets', 'fonts'], restParts.join('/'));
     if (fontFile === undefined) return { kind: 'text', status: 404, body: 'dsh-pet: font not found' };
     const ext = fontFile.slice(fontFile.lastIndexOf('.')).toLowerCase();
     return { kind: 'file', file: fontFile, contentType: MIME[ext] ?? 'application/octet-stream' };
@@ -82,8 +89,7 @@ export async function handleAssetsRoutes(deps: PetRouteDeps, input: RouteInput):
     }
     const picRel = restParts.join('/');
     // 两层同一道守卫：resolveExisting 只放行根目录内的相对路径，用户层不额外开口子
-    const picFile =
-      resolveExisting(join(userRoot, 'pic'), picRel) ?? resolveExisting(join(PACKAGE_ROOT, 'assets', 'pic'), picRel);
+    const picFile = resolveExisting(join(userRoot, 'pic'), picRel) ?? resolveInPackageDirs(['assets', 'pic'], picRel);
     if (picFile === undefined) return { kind: 'text', status: 404, body: 'dsh-pet: pic not found' };
     const ext = picFile.slice(picFile.lastIndexOf('.')).toLowerCase();
     return { kind: 'file', file: picFile, contentType: MIME[ext] ?? 'application/octet-stream' };
@@ -92,8 +98,7 @@ export async function handleAssetsRoutes(deps: PetRouteDeps, input: RouteInput):
   // 点击音效：/dsh-pet-7340/sound/<file> → 包内 assets/sound（当前只有 click-duck.wav）。
   // 与 font 同一种扁平形式（<scope>/<file>）：只有包内一份，不做用户目录覆盖。
   if (scope === 'sound') {
-    const soundRoot = join(PACKAGE_ROOT, 'assets', 'sound');
-    const soundFile = resolveExisting(soundRoot, restParts.join('/'));
+    const soundFile = resolveInPackageDirs(['assets', 'sound'], restParts.join('/'));
     if (soundFile === undefined) return { kind: 'text', status: 404, body: 'dsh-pet: sound not found' };
     const ext = soundFile.slice(soundFile.lastIndexOf('.')).toLowerCase();
     return { kind: 'file', file: soundFile, contentType: MIME[ext] ?? 'application/octet-stream' };
@@ -131,12 +136,17 @@ export async function handleAssetsRoutes(deps: PetRouteDeps, input: RouteInput):
   // 解出的反斜杠不会被 split('/') 切开，直接 join 会让 `..\..\x` 逃出用户根读盘。
   const extraAnimDir = resolveAsset(petConfigDir, petId + '-animation');
 
-  /** 按扩展名查同名素材（专属目录优先；否则用户根 → 包内根） */
+  /** 按扩展名查同名素材（专属目录优先；否则用户根 → 包内根/覆盖层 → 内置保底根） */
   const findAnim = (e: string): string | undefined => {
     const name = fileName.replace(/\.(webm|mov)$/i, '') + e;
-    return extraAnimDir !== undefined && existsSync(extraAnimDir)
-      ? resolveExisting(extraAnimDir, name)
-      : (resolveExisting(userRootFor(e), name) ?? resolveExisting(assetRootFor(e), name));
+    if (extraAnimDir !== undefined && existsSync(extraAnimDir)) {
+      return resolveExisting(extraAnimDir, name);
+    }
+    return (
+      resolveExisting(userRootFor(e), name) ??
+      resolveExisting(assetRootFor(e), name) ??
+      (OVERLAY_ACTIVE ? resolveExisting(join(BUNDLED_ROOT, 'assets', e === '.mov' ? 'mov' : 'webm'), name) : undefined)
+    );
   };
 
   let file = findAnim(ext);

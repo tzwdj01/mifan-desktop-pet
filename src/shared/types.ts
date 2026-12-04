@@ -277,6 +277,10 @@ export interface ClientConfig {
   updateCheckEnabled?: boolean;
   /** 自动检查更新间隔小时数（可选 1 / 3 / 6 / 12 / 24，默认 6）。 */
   updateCheckIntervalHours?: number;
+  /** 是否启用 GitHub 下载加速镜像（仅作用于自动版本热更新）。 */
+  updateMirrorEnabled?: boolean;
+  /** 可选 GitHub 下载加速镜像 HTTPS 前缀。 */
+  updateMirrorUrl?: string;
   /** 碎碎念配图开关：true = 每次从表情包池随机抽 1 张连同文本显示（碎碎念无上下文，故随机） */
   whisperImageEnabled: boolean;
   /** 对话配图开关：true = 把表情包清单交模型按语境选 1 张（可不选），false = 纯文本 */
