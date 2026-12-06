@@ -43,4 +43,14 @@ export interface CardLive {
   tipOn: () => boolean;
   /** 本地解冻并释放宿主锁。 */
   releaseLock: () => void;
+  /** 当前是否处于全动作演示模式。 */
+  showcaseActive?: () => boolean;
+  /** 全动作演示当前是否处于暂停态。 */
+  showcasePaused?: () => boolean;
+  /** 停止全动作演示（resume=true 时恢复正常动画链）。 */
+  stopShowcase?: (resume: boolean) => void;
+  /** 消费一次演示段结束（返回 true 表示已由演示模式接管）。 */
+  consumeShowcaseEnded?: (skipped?: boolean) => boolean;
+  /** 演示素材加载失败回调（自动跳过）。 */
+  onShowcaseLoadError?: (anim: string) => void;
 }

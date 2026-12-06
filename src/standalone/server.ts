@@ -19,5 +19,7 @@ export {
   settingsHandler,
   testAsrHandler,
   testHandler,
+  testTtsHandler,
+  ttsSampleHandler,
 } from './server/handlers.ts';
 export { createRequestListener, listenStandaloneServer } from './server/listener.ts';

@@ -27,6 +27,7 @@ import {
   memeThumbUrl,
   mountContextMenu,
   roamMenuBranch,
+  showcaseMenuLeaf,
   type MenuNode,
 } from '../../../shared/menu.ts';
 import { ROUTE_PATH } from '../../../shared/constants.ts';
@@ -268,6 +269,11 @@ export function createCardEntry(rt: CardEntryRuntime) {
     openChatWithImageRef.current = openChatWithImage;
     const screenshotRef = useRef<() => void>(screenshot);
     screenshotRef.current = screenshot;
+    // Esc 退出全动作演示：通过 ref 取最新状态与停止入口，避免阻塞 useEffect 依赖数组。
+    const showcaseActiveRef = useRef<() => boolean>(() => live.current.showcaseActive?.() ?? false);
+    showcaseActiveRef.current = () => live.current.showcaseActive?.() ?? false;
+    const stopShowcaseRef = useRef<(resume: boolean) => void>((resume) => live.current.stopShowcase?.(resume));
+    stopShowcaseRef.current = (resume) => live.current.stopShowcase?.(resume);
     // 全局快捷键要能遥控这一只：登记开关窗、开关录音，卸载时摘掉。
     // 句柄里全走 ref，卡片重渲染不会让登记表拿到过期闭包；cfgRef 本身也是稳定引用，列进依赖只为满足规则。
     useEffect(
@@ -308,6 +314,17 @@ export function createCardEntry(rt: CardEntryRuntime) {
       const onKeyDown = (e: KeyboardEvent): void => {
         if (hearHold.onKeyDown(e)) {
           e.preventDefault();
+          return;
+        }
+        if (
+          e.key === 'Escape' &&
+          showcaseActiveRef.current() &&
+          !menuRef.current &&
+          !chatRef.current &&
+          document.querySelector('.dsh-pet-todo') === null
+        ) {
+          e.preventDefault();
+          stopShowcaseRef.current(true);
           return;
         }
         if (!hoverRef.current) return;
@@ -387,9 +404,11 @@ export function createCardEntry(rt: CardEntryRuntime) {
         roamMenuBranch(motion.roam.getConfig()),
         { label: '回到初始位置', action: 'home' },
       ];
+      const showcaseLeaf = showcaseMenuLeaf(cfgRef.current.animations, live.current.showcaseActive?.() ?? false);
       const tree: MenuNode[] = [
         ...tools,
         ...buildMenuTree(cfgRef.current.animations),
+        ...(showcaseLeaf ? [showcaseLeaf] : []),
         ...tail,
         ...(more ? [more] : []),
       ];

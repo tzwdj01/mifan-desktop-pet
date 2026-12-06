@@ -24,6 +24,7 @@ import { createDownloadReport } from './plugin/download-report.ts';
 import { createWorkStatusBridge } from './plugin/work-status-bridge.ts';
 import { registerTodoReminders } from './plugin/todo-reminders.ts';
 import { startCodexWatch, type CodexWatchHandle } from './codex-watch.ts';
+import { startAntigravityWatch, type AntigravityWatchHandle } from './antigravity-watch.ts';
 import { createWorkStatusEventTracker } from './work-status.ts';
 import { DEEPSEEK_OFFICIAL_PROVIDER_ID } from './balance/providers/deepseek-official.ts';
 import { ensureDeepseekAsrProvider } from './voice/builtin-deepseek-asr.ts';
@@ -31,6 +32,7 @@ import { ensureDeepseekTtsProvider } from './voice/builtin-deepseek-tts.ts';
 import { ensureDshSpeechProvider } from './voice/builtin-dsh.ts';
 import { ensureEdgeProvider } from './voice/builtin-edge.ts';
 import { ensureOpenAiAsrProvider } from './voice/builtin-openai-asr.ts';
+import { ensureCustomTtsProvider } from './voice/builtin-custom-tts.ts';
 import { credentialRef } from '@deepseek-ai/dsh-credentials';
 import { createVoiceService } from './voice/speak.ts';
 import { createHearService } from './voice/hear.ts';
@@ -123,6 +125,7 @@ export function apply(ctx: any): void {
   // 识别那侧惰性依赖宿主服务，没装语音输入插件也能登记——调用时才回 unsupported。
   ensureEdgeProvider();
   ensureOpenAiAsrProvider({ resolveConfig: () => setup.standaloneOpenAiAsr(), log });
+  ensureCustomTtsProvider({ resolveConfig: () => setup.standaloneCustomTts(), log });
   ensureDshSpeechProvider({ speechToText: () => setup.optionalService('speechToText') });
   // DeepSeek 官方语音：鉴权复用 DSH 的 DEEPSEEK_API_KEY，与余额那条路一致；
   // 独立模式依次借「语音专用 key」和「余额选 DeepSeek 时的那把」，最后才回落 DSH 凭据
@@ -173,6 +176,7 @@ export function apply(ctx: any): void {
 
   const workStatusEvents = createWorkStatusEventTracker();
   const codexWatchHolder: { current?: CodexWatchHandle } = {};
+  const antigravityWatchHolder: { current?: AntigravityWatchHandle } = {};
 
   const deps: PetRouteDeps = {
     ...setup,
@@ -188,13 +192,17 @@ export function apply(ctx: any): void {
     workStatusMeta: () => {
       const snap = workStatus.snapshot();
       const cw = codexWatchHolder.current?.getStatus();
+      const aw = antigravityWatchHolder.current?.getStatus();
       const ev = workStatusEvents.read();
       return {
         codexWatchEnabled: cw?.enabled ?? false,
         watchedRoots: cw?.watchedRoots ?? [],
         trackedFiles: cw?.trackedFiles ?? 0,
-        lastEventAt: ev.lastEventAt ?? cw?.lastEventAt ?? null,
-        lastEventSource: ev.lastEventSource ?? cw?.lastEventSource ?? null,
+        antigravityWatchEnabled: aw?.enabled ?? false,
+        antigravityWatchedRoots: aw?.watchedRoots ?? [],
+        antigravityTrackedFiles: aw?.trackedFiles ?? 0,
+        lastEventAt: ev.lastEventAt ?? aw?.lastEventAt ?? cw?.lastEventAt ?? null,
+        lastEventSource: ev.lastEventSource ?? aw?.lastEventSource ?? cw?.lastEventSource ?? null,
         currentState: snap.state,
         currentTask: snap.task,
       };
@@ -299,6 +307,30 @@ export function apply(ctx: any): void {
     : undefined;
   codexWatchHolder.current = codexWatch;
 
+  const antigravityWatchAllowed =
+    process.env.DSH_PET_ANTIGRAVITY_WATCH !== '0' &&
+    (process.env.DSH_PET_IN_PROCESS === '1' ||
+      process.env.DSH_PET_APP_MODE === '1' ||
+      process.env.DSH_PET_ANTIGRAVITY_WATCH === '1');
+  const antigravityWatch = antigravityWatchAllowed
+    ? startAntigravityWatch({
+        workStatus,
+        publishWorkStatus,
+        pushNotifyFrame,
+        nextSeq: nextExternalWorkSeq,
+        log,
+        enabled: () => {
+          try {
+            return readAllConfig(configPaths).main?.antigravityWatchEnabled !== false;
+          } catch {
+            return true;
+          }
+        },
+        onEvent: (event) => workStatusEvents.record({ source: event.source, at: event.at }),
+      })
+    : undefined;
+  antigravityWatchHolder.current = antigravityWatch;
+
   registerLifecycle({
     ctx,
     lock,
@@ -306,6 +338,7 @@ export function apply(ctx: any): void {
     playback,
     state,
     stopCodexWatch: codexWatch ? () => codexWatch.stop() : undefined,
+    stopAntigravityWatch: antigravityWatch ? () => antigravityWatch.stop() : undefined,
     stopDownloadSlotTimer,
     stopHelper,
     stopWorkStatusFlush,

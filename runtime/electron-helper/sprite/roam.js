@@ -39,6 +39,7 @@ Object.assign(PetSprite.prototype, {
     if (!this.roam || this.roam.enabled !== true) return false;
     if (this.pet && this.pet.fixedEnabled) return false;
     if (this.frozen || this.sleeping || this.isWorkActive()) return false;
+    if (typeof this.isShowcaseActive === 'function' && this.isShowcaseActive()) return false;
     if (this.dragState.active || this.throwRef !== null || this.posFollow !== null) return false;
     if (this.menuOpen || this.chatOpen || this.todoOpen) return false;
     if (!(opts && opts.ignoreHover) && this.hoverBody) return false;
@@ -92,6 +93,7 @@ Object.assign(PetSprite.prototype, {
     this.clearRoamTimer();
     if (!this.roam || !this.roam.enabled || (this.pet && this.pet.fixedEnabled)) return;
     if (this.frozen || this.sleeping || this.isWorkActive()) return;
+    if (typeof this.isShowcaseActive === 'function' && this.isShowcaseActive()) return;
     const ms =
       typeof delayMs === 'number' && Number.isFinite(delayMs)
         ? Math.max(0, delayMs)
@@ -107,6 +109,7 @@ Object.assign(PetSprite.prototype, {
     if (this.roamTimer !== null || this.roamActive || this.pendingRoam) return;
     if (!this.roam || !this.roam.enabled || (this.pet && this.pet.fixedEnabled)) return;
     if (this.frozen || this.sleeping || this.isWorkActive()) return;
+    if (typeof this.isShowcaseActive === 'function' && this.isShowcaseActive()) return;
     this.scheduleRoam(delayMs);
   },
 

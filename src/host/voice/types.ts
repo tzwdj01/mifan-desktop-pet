@@ -40,6 +40,8 @@ export interface VoiceProvider {
   readonly format?: VoiceFormat;
   /** 单次合成超时（ms）；缺省 15000。 */
   readonly timeoutMs?: number;
+  /** 可选：返回影响输出音频的配置指纹，配置变更时自动使旧缓存失效。 */
+  readonly cacheFingerprint?: () => string;
   /**
    * 把一段文本合成为音频字节。
    *
@@ -150,6 +152,10 @@ export function validateVoiceProvider(def: unknown): asserts def is VoiceProvide
   const timeoutMs = provider.timeoutMs;
   if (timeoutMs !== undefined && (typeof timeoutMs !== 'number' || !Number.isFinite(timeoutMs) || timeoutMs <= 0)) {
     throw new TypeError(`provider ${provider.id} 的 timeoutMs 必须是正有限数，收到 ${JSON.stringify(timeoutMs)}`);
+  }
+
+  if (provider.cacheFingerprint !== undefined && typeof provider.cacheFingerprint !== 'function') {
+    throw new TypeError(`provider ${provider.id} 的 cacheFingerprint 必须是函数`);
   }
 
   const voices = provider.voices;

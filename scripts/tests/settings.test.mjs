@@ -15,6 +15,7 @@ const pet = {
   size: 240,
   display: 'web',
   position: { corner: 'top-right', marginX: 20, marginY: 20 },
+  assetRoot: 'main',
 };
 const defaults = {
   main: {
@@ -30,6 +31,10 @@ const defaults = {
       throwPower: 1,
       ceilingBounce: false,
       petCollision: false,
+      hapticEnabled: true,
+      tiltGravity: true,
+      shakeThrow: true,
+      dragSpring: true,
     },
     whisperModel: { provider: '', model: '' },
     chatModel: { provider: '', model: '' },
@@ -73,7 +78,15 @@ before(async () => {
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   url = `http://127.0.0.1:${server.address().port}`;
-  browser = await chromium.launch();
+  try {
+    browser = await chromium.launch();
+  } catch (err) {
+    if (err instanceof Error && /Executable doesn't exist/.test(err.message)) {
+      browser = await chromium.launch({ channel: 'chrome' });
+    } else {
+      throw err;
+    }
+  }
 });
 after(async () => {
   await browser?.close();
@@ -154,7 +167,8 @@ test('config save errors: write failures keep edits visible and allow a retry', 
 
 test('config save errors: validation failures explain the rejected configuration', async (t) => {
   const { page } = await open(t, {
-    put: (route) => route.fulfill({ status: 400, json: { error: 'invalid pet config' } }),
+    put: (route) =>
+      route.fulfill({ status: 200, json: { ok: false, reason: 'bad-request', message: 'invalid pet config' } }),
   });
   await save(page);
   await page
@@ -200,7 +214,11 @@ test('pending config prevents editing and saving placeholder defaults', async (t
     },
   });
   try {
-    assert.equal(await page.getByRole('button', { name: 'Save', exact: true }).isDisabled(), true);
+    const saveButtons = await page.getByRole('button', { name: 'Save', exact: true }).all();
+    assert.ok(saveButtons.length > 0);
+    for (const btn of saveButtons) {
+      assert.equal(await btn.isDisabled(), true);
+    }
     assert.equal(await page.locator('input[type=text]').first().isDisabled(), true);
     assert.deepEqual(writes, []);
   } finally {
@@ -222,7 +240,11 @@ for (const failure of ['http', 'network', 'malformed', 'null']) {
               ),
     });
     await page.getByRole('alert').waitFor();
-    assert.equal(await page.getByRole('button', { name: 'Save', exact: true }).isDisabled(), true);
+    const saveButtons = await page.getByRole('button', { name: 'Save', exact: true }).all();
+    assert.ok(saveButtons.length > 0);
+    for (const btn of saveButtons) {
+      assert.equal(await btn.isDisabled(), true);
+    }
     assert.deepEqual(writes, []);
     fail = false;
     await page.getByRole('button', { name: 'Retry', exact: true }).click();
@@ -278,7 +300,8 @@ test('model picker remains anchored while the responsive settings panel is scrol
   await trigger.click();
   const panel = page.getByRole('menu');
   await panel.waitFor();
-  for (const scrollY of [0, 120]) {
+  const baseScrollY = await page.evaluate(() => window.scrollY);
+  for (const scrollY of [baseScrollY, baseScrollY + 120]) {
     await page.evaluate((y) => window.scrollTo(0, y), scrollY);
     await page.waitForFunction(() => {
       const trigger = document.querySelector('.dsh-pet-mp__trigger').getBoundingClientRect();

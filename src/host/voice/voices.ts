@@ -14,12 +14,15 @@ export interface VoiceInfo {
   readonly default: boolean;
 }
 
-/** 内置实现的四个中文音色；标记 `default` 的那个是缺省值。 */
+/** 内置实现的七个多语种音色；标记 `default` 的那个是缺省值。 */
 export const VOICES: readonly VoiceInfo[] = [
   { id: 'zh-CN-XiaoxiaoNeural', name: '晓晓', tag: '女 · 通用', default: false },
   { id: 'zh-CN-XiaoyiNeural', name: '晓伊', tag: '女 · 活泼', default: true },
+  { id: 'zh-TW-HsiaoChenNeural', name: '曉臻', tag: '女 · 软糯治愈', default: false },
   { id: 'zh-CN-YunxiNeural', name: '云希', tag: '男 · 年轻', default: false },
   { id: 'zh-CN-YunjianNeural', name: '云健', tag: '男 · 沉稳', default: false },
+  { id: 'en-US-AnaNeural', name: 'Ana', tag: 'EN · 软萌精灵', default: false },
+  { id: 'en-US-JennyNeural', name: 'Jenny', tag: 'EN · 亲切自然', default: false },
 ];
 
 /** 默认音色 id；内置实现用它做 ensure 的探针，必须与 {@link VOICES} 里 `default` 标记的那个一致。 */

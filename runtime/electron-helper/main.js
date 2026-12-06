@@ -34,6 +34,7 @@ const {
   nativeImage,
   powerMonitor,
   systemPreferences,
+  globalShortcut,
 } = electronApi;
 const path = require('node:path');
 const fsPromises = require('node:fs/promises');
@@ -62,6 +63,7 @@ const { createBridge } = require('./main/bridge.js');
 const { createTray } = require('./main/tray.js');
 const { createWindows } = require('./main/windows.js');
 const { registerIpc } = require('./main/ipc.js');
+const { createGlobalVoiceHotkey } = require('./main/global-voice-hotkey.js');
 const { createDisplaySync } = require('./main/displays.js');
 const { dshHomeDir, resolveUserDataDir } = require('./main/user-data.js');
 
@@ -220,6 +222,9 @@ const TRAY_PLATFORM = trayPlatform(process.platform);
 
 /** 与宿主的通道：bridge 走管道 + 本地回调，否则 HTTP 直连。 */
 const bridge = createBridge({ isBridge: BRIDGE, prefix: BRIDGE_PREFIX, origin: ORIGIN, token: APP_TOKEN });
+
+/** 全局语音输入快捷键管理（仅在 app ready 后注册快捷键，退出时统一注销）。 */
+let globalVoiceHotkey = null;
 
 /** 窗口能力：建窗、整窗穿透镜像、宠物状态广播、两条实时泵。 */
 const petWindows = createWindows({
@@ -433,11 +438,21 @@ app.whenReady().then(() => {
   powerMonitor.on('resume', reassertTaskbar);
   powerMonitor.on('unlock-screen', reassertTaskbar);
 
+  globalVoiceHotkey = createGlobalVoiceHotkey({
+    globalShortcut,
+    getTargetWindow: () => {
+      const mainWin = petWindows.state.windows.get('main');
+      if (mainWin && !mainWin.isDestroyed()) return mainWin;
+      return [...petWindows.state.windows.values()].find((w) => w && !w.isDestroyed()) || null;
+    },
+  });
+
   registerIpc({
     ipcMain,
     petWindows,
     shell,
     systemPreferences,
+    globalVoiceHotkey,
     openTarget: OPEN_TARGET,
     petRoute: PET_ROUTE,
     onQuitApp: requestAppQuit,
@@ -466,6 +481,10 @@ app.on('before-quit', () => {
   } catch (e) {
     console.error('[dsh-pet-desktop-helper] tray destroy failed:', String(e && e.message ? e.message : e));
   }
+});
+
+app.on('will-quit', () => {
+  if (globalVoiceHotkey) globalVoiceHotkey.unregisterAll();
 });
 
 app.on('window-all-closed', () => {

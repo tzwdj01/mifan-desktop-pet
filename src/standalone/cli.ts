@@ -16,6 +16,7 @@ import { apply } from '../host/index.ts';
 import { defaultLog, setDefaultLogger } from '../host/log-file.ts';
 import { runCheck, packageVersion } from './check.ts';
 import { createStandaloneAi } from './ai-provider.ts';
+import { createStandaloneAttachments } from './attachments.ts';
 import { createRequestSecurity } from './request-security.ts';
 import { writeStandaloneRuntime } from './runtime-state.ts';
 import { createStandaloneContext, type RegisteredRoute, type StandaloneLogger } from './context.ts';
@@ -45,13 +46,15 @@ async function run(logger: StandaloneLogger, options: { port: number }): Promise
   // 用可替换的转发器解耦，让服务构造时只拿到「将来会是谁」。
   let forwardShutdown: (reason: string) => void = () => {};
   const portRef = { value: options.port };
-  const ai = createStandaloneAi(home, logger);
+  const attachments = createStandaloneAttachments(join(home, 'dsh-pet'));
+  const ai = createStandaloneAi(home, logger, { attachments });
   const security = createRequestSecurity();
   const context = createStandaloneContext({
     port: () => portRef.value,
     logger,
     routes,
     ai,
+    attachments,
     authenticatedUrl: security.authenticatedUrl,
     // 托盘退出与 POST /shutdown 走同一条收尾路径。
     shutdown: (reason) => forwardShutdown(reason),

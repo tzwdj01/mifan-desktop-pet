@@ -18,6 +18,7 @@ import { apply } from '../host/index.ts';
 import { createFileLogger, setDefaultLogger } from '../host/log-file.ts';
 import { BUNDLED_ROOT, resolvePackagePath } from '../host/paths.ts';
 import { createStandaloneAi } from '../standalone/ai-provider.ts';
+import { createStandaloneAttachments } from '../standalone/attachments.ts';
 import { packageVersion } from '../standalone/check.ts';
 import { createStandaloneContext, type RegisteredRoute } from '../standalone/context.ts';
 import { configPathsFor } from '../standalone/options.ts';
@@ -113,12 +114,14 @@ export async function bootApp(options?: CoreBootOptions): Promise<void> {
 
   // 与 CLI 同一套安全模型：令牌只经「配置页地址的 #token=」递给浏览器，不进日志
   const security = createRequestSecurity();
-  const ai = createStandaloneAi(dshHomeDir(), logger);
+  const attachments = createStandaloneAttachments(join(dshHomeDir(), 'dsh-pet'));
+  const ai = createStandaloneAi(dshHomeDir(), logger, { attachments });
   const context = createStandaloneContext({
     port: () => port,
     logger,
     routes,
     ai,
+    attachments,
     authenticatedUrl: security.authenticatedUrl,
   });
 

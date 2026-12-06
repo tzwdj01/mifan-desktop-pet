@@ -124,10 +124,18 @@ function injectAssets() {
     '.ttf") format("truetype");font-display:swap;font-weight:400}' +
     '.pet-hit{cursor:url("' +
     BASE +
-    '/pic/cursor-grab.png") 16 16, grab}' +
+    '/pic/cursor-grab.png") 16 16, grab;cursor:image-set(url("' +
+    BASE +
+    '/pic/cursor-grab.png") 1x, url("' +
+    BASE +
+    '/pic/cursor-grab@2x.png") 2x) 16 16, grab}' +
     '.pet-hit.dragging{cursor:url("' +
     BASE +
-    '/pic/cursor-grabbing.png") 16 16, grabbing}';
+    '/pic/cursor-grabbing.png") 16 16, grabbing;cursor:image-set(url("' +
+    BASE +
+    '/pic/cursor-grabbing.png") 1x, url("' +
+    BASE +
+    '/pic/cursor-grabbing@2x.png") 2x) 16 16, grabbing}';
   document.head.appendChild(style);
   // 统一右键菜单样式（与浏览器注入同一份 MENU_CSS）
   const menuStyle = document.createElement('style');

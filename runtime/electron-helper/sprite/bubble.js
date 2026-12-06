@@ -54,24 +54,26 @@ Object.assign(PetSprite.prototype, {
     // 面板是外部塞进来的 DOM，重建 innerHTML 会把它自己抹掉，所以这一段只补显隐与让位。
     this.bubble.classList.toggle('dsh-pet-todo-bubble', this.todoOpen);
     if (this.todoOpen) {
-      this.bubble.classList.remove('is-whisper', 'is-clickable', 'is-expanded', S.MEME_BUBBLE_CLASS);
+      this.bubble.classList.remove('is-whisper', 'is-clickable', 'is-expanded', 'is-showcase', S.MEME_BUBBLE_CLASS);
       this.bubble.classList.add('is-on');
       window.__dshPetDebug.lastBubbleTitle = '待办事项';
       this.syncInputBusy();
       return;
     }
-    // 气泡单槽：同一时刻只显示一个（优先级：终态任务 > 更新提醒 > 碎碎念/对话 > 余额 > 非终态任务）。
+    // 气泡单槽：同一时刻只显示一个（优先级：全动作演示 > 终态任务 > 更新提醒 > 碎碎念/对话 > 余额 > 环境 > 非终态任务）。
     // 终态任务不让位：完成/失败气泡只活 10s，被顶掉就彻底看不到；非终态气泡常驻，让位零损失。
     // 工作气泡与碎碎念同款样式（宽度自适应 + 自动换行）；配图标记交给 CSS（带图时取消 min-width）。
     // 图片 URL 与视频同规则：传 BASE 前缀（桌面是 file:// 页面，必须绝对地址），素材根同理。
+    const showcaseOn = typeof this.isShowcaseActive === 'function' && this.isShowcaseActive();
     const workOn = !!(this.workOn && this.workText);
     const updateOn = !!(this.updateOn && this.updateInfo);
     const whisperOn = !!(this.whisperOn && this.whisperView);
     const balanceOn = !!(this.bubbleOn && this.balanceView);
     const envOn = !!(this.envOn && this.envState);
     const workTerminal = this.workState === 'success' || this.workState === 'error';
-    const slot =
-      workTerminal && workOn
+    const slot = showcaseOn
+      ? 'showcase'
+      : workTerminal && workOn
         ? 'work'
         : updateOn
           ? 'update'
@@ -95,17 +97,26 @@ Object.assign(PetSprite.prototype, {
         : null;
     this.bubble.classList.toggle(
       'is-whisper',
-      // 余额「文字说明」与更新提醒也套紧凑变体：字号更小、宽度下限更窄，多行说明更紧凑
-      slot === 'whisper' || slot === 'work' || slot === 'update' || (slot === 'balance' && this.balanceWrap),
+      // 余额「文字说明」、更新提醒与动作演示也套紧凑变体：字号更小、宽度下限更窄，多行说明更紧凑
+      slot === 'whisper' ||
+        slot === 'work' ||
+        slot === 'update' ||
+        slot === 'showcase' ||
+        (slot === 'balance' && this.balanceWrap),
     );
+    this.bubble.classList.toggle('is-showcase', slot === 'showcase');
     this.bubble.classList.toggle(S.MEME_BUBBLE_CLASS, !!whisperImg);
     // 可点/展开两个状态类：可点 → 气泡参与命中区（见 syncInputRegions）；index>0 → 更宽的盒与紧凑字号。
     // 展开态仅内置 windows 的窗口明细与用量页使用；custom 各页是对等页面，翻页不切紧凑字号。
     const isCustom = !!(this.balanceState && S.customViews(this.balanceState));
     const workClickable = this.workClickable();
-    // 说话气泡与更新提醒按钮区同样可点（命中区注册进 syncInputRegions，避免鼠标穿透）。
+    // 说话气泡、更新提醒与动作演示按钮区同样可点（命中区注册进 syncInputRegions，避免鼠标穿透）。
     const clickable =
-      (slot === 'balance' && this.balanceClickable()) || workClickable || this.whisperClickable() || slot === 'update';
+      (slot === 'balance' && this.balanceClickable()) ||
+      workClickable ||
+      this.whisperClickable() ||
+      slot === 'update' ||
+      slot === 'showcase';
     const expanded = slot === 'balance' && clickable && !isCustom && this.balanceViewIndex > 0;
     this.bubble.classList.toggle('is-clickable', clickable);
     this.bubble.classList.toggle('is-expanded', expanded);
@@ -117,7 +128,69 @@ Object.assign(PetSprite.prototype, {
       return;
     }
     this.bubble.innerHTML = '';
-    if (slot === 'work') {
+    if (slot === 'showcase') {
+      const item = S.currentShowcaseItem(this.showcase);
+      const head = document.createElement('div');
+      head.className = 'pet-bub-row pet-bub-sub';
+      head.textContent = S.formatShowcaseHeader(this.showcase);
+      this.bubble.appendChild(head);
+
+      const title = document.createElement('div');
+      title.className = 'pet-bub-row pet-showcase-name';
+      title.textContent = item ? item.name : '';
+      this.bubble.appendChild(title);
+
+      const bar = document.createElement('div');
+      bar.className = 'pet-showcase-bar';
+      const fill = document.createElement('i');
+      fill.className = 'pet-showcase-fill';
+      fill.style.width = S.showcaseProgressPercent(this.showcase) + '%';
+      bar.appendChild(fill);
+      this.bubble.appendChild(bar);
+
+      const actions = document.createElement('div');
+      actions.className = 'pet-bub-actions';
+      const prevBtn = document.createElement('button');
+      prevBtn.type = 'button';
+      prevBtn.className = 'pet-bub-btn';
+      prevBtn.textContent = '上一支';
+      prevBtn.disabled = this.showcase.index <= 0;
+      prevBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.stepShowcase(-1);
+      });
+
+      const pauseBtn = document.createElement('button');
+      pauseBtn.type = 'button';
+      pauseBtn.className = 'pet-bub-btn is-primary';
+      pauseBtn.textContent = this.showcase.paused ? '继续' : '暂停';
+      pauseBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.toggleShowcasePause();
+      });
+
+      const nextBtn = document.createElement('button');
+      nextBtn.type = 'button';
+      nextBtn.className = 'pet-bub-btn';
+      nextBtn.textContent = '下一支';
+      nextBtn.disabled = this.showcase.index >= this.showcase.items.length - 1;
+      nextBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.stepShowcase(1);
+      });
+
+      const stopBtn = document.createElement('button');
+      stopBtn.type = 'button';
+      stopBtn.className = 'pet-bub-btn';
+      stopBtn.textContent = '停止';
+      stopBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.stopShowcase({ resume: true });
+      });
+
+      actions.append(prevBtn, pauseBtn, nextBtn, stopBtn);
+      this.bubble.appendChild(actions);
+    } else if (slot === 'work') {
       const line = document.createElement('div');
       line.className = 'pet-bub-row';
       line.textContent = this.workText;

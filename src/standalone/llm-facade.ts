@@ -38,6 +38,19 @@ export interface StandaloneModelService {
     apiKey: string;
     missingExplicitKey?: boolean;
   };
+  /** 独立版自定义语音合成（TTS）的生效配置（可选，旧替身可不实现）。 */
+  ttsConfig?(): {
+    enabled: boolean;
+    protocol: 'mimo-chat-audio' | 'openai-speech';
+    baseUrl: string;
+    model: string;
+    voice: string;
+    stylePrompt: string;
+    referenceAudioPath: string;
+    format: 'wav' | 'mp3';
+    apiKey: string;
+    missingExplicitKey?: boolean;
+  };
   dispose(): void;
 }
 

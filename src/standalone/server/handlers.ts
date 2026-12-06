@@ -144,6 +144,81 @@ export function testAsrHandler(
 }
 
 /**
+ * 创建自定义语音合成（TTS）试听自检处理器（POST /standalone-ai/test-tts）。
+ * @param ai - 设置服务。
+ * @returns 处理请求的异步函数。
+ */
+export function testTtsHandler(
+  ai: StandaloneSettingsService | undefined,
+): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
+  return async (req, res) => {
+    if (req.method !== 'POST') {
+      rejectRequest(res, 405, '仅支持 POST');
+      return;
+    }
+    try {
+      const body = await readJsonBody(req);
+      const raw =
+        body !== null && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, unknown>) : {};
+      const input = {
+        protocol:
+          raw.protocol === 'mimo-chat-audio' || raw.protocol === 'openai-speech'
+            ? (raw.protocol as 'mimo-chat-audio' | 'openai-speech')
+            : undefined,
+        useAsrConfig: typeof raw.useAsrConfig === 'boolean' ? raw.useAsrConfig : undefined,
+        baseUrl: typeof raw.baseUrl === 'string' ? raw.baseUrl : undefined,
+        model: typeof raw.model === 'string' ? raw.model : undefined,
+        voice: typeof raw.voice === 'string' ? raw.voice : undefined,
+        stylePrompt: typeof raw.stylePrompt === 'string' ? raw.stylePrompt : undefined,
+        referenceAudioPath: typeof raw.referenceAudioPath === 'string' ? raw.referenceAudioPath : undefined,
+        format: raw.format === 'wav' || raw.format === 'mp3' ? (raw.format as 'wav' | 'mp3') : undefined,
+        apiKey: typeof raw.apiKey === 'string' ? raw.apiKey : undefined,
+        text: typeof raw.text === 'string' ? raw.text : undefined,
+      };
+      if (ai?.testTtsConnection) sendJson(res, 200, await ai.testTtsConnection(input));
+      else sendJson(res, 200, { ok: false, message: '当前环境未配置自定义语音合成测试能力' });
+    } catch {
+      sendJson(res, 400, { ok: false, message: '请求格式无效' });
+    }
+  };
+}
+
+/**
+ * 创建音色克隆参考音频上传处理器（POST /standalone-ai/tts-sample）。
+ * @param ai - 设置服务。
+ * @returns 处理请求的异步函数。
+ */
+export function ttsSampleHandler(
+  ai: StandaloneSettingsService | undefined,
+): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
+  return async (req, res) => {
+    if (req.method !== 'POST') {
+      rejectRequest(res, 405, '仅支持 POST');
+      return;
+    }
+    try {
+      const body = await readJsonBody(req);
+      const raw =
+        body !== null && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, unknown>) : {};
+      const fileName = typeof raw.fileName === 'string' ? raw.fileName : '';
+      const dataBase64 = typeof raw.dataBase64 === 'string' ? raw.dataBase64 : '';
+      if (!dataBase64.trim()) {
+        sendJson(res, 400, { ok: false, message: '缺少参考音频数据' });
+        return;
+      }
+      if (!ai?.saveTtsSample) {
+        sendJson(res, 200, { ok: false, message: '当前环境不支持上传参考音频' });
+        return;
+      }
+      const result = await ai.saveTtsSample({ fileName, dataBase64 });
+      sendJson(res, result.ok ? 200 : 400, result);
+    } catch {
+      sendJson(res, 400, { ok: false, message: '请求格式无效' });
+    }
+  };
+}
+
+/**
  * 创建模型清单处理器（POST）。
  * @param ai - 设置服务。
  * @returns 处理请求的异步函数。

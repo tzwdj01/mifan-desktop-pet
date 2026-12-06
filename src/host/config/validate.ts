@@ -7,7 +7,16 @@
  */
 import { FONT_SIZE_MAX, FONT_SIZE_MIN } from '../../shared/fonts.ts';
 import { VOICE_ID_PATTERN } from '../voice/types.ts';
-import { FONT_FAMILY_SET, ROAM_MODE_SET, ROAM_PACE_SET, UPDATE_CHECK_INTERVAL_SET } from './constants.ts';
+import {
+  FONT_FAMILY_SET,
+  ROAM_MODE_SET,
+  ROAM_PACE_SET,
+  UPDATE_CHECK_INTERVAL_SET,
+  VOICE_HOTKEY_MODE_SET,
+  VOICE_SILENCE_MAX_MS,
+  VOICE_SILENCE_MIN_MS,
+  isValidVoiceHotkey,
+} from './constants.ts';
 import { actionPacksValid } from '../action-packs.ts';
 import { isValidMirrorUrl } from '../hot-update/manifest.ts';
 
@@ -250,7 +259,10 @@ export function topFieldValid(key: string, value: unknown): boolean {
     case 'whisperImageEnabled':
       return typeof value === 'boolean';
     case 'voiceEnabled':
-      // 语音播报开关（全局布尔）：只决定念不念，不影响气泡与记忆
+      // 对话回复语音播报开关（全局布尔）：只决定念不念，不影响气泡与记忆
+      return typeof value === 'boolean';
+    case 'voiceManualWhisperEnabled':
+      // 手动碎碎念语音播报开关（全局布尔）：右键菜单/斜杠命令触发时决定念不念
       return typeof value === 'boolean';
     case 'voiceName':
       // 音色必须是「provider/音色」形态；存在性交给语音服务解析时判——配置校验拿不到运行时注册表，
@@ -267,6 +279,23 @@ export function topFieldValid(key: string, value: unknown): boolean {
       return typeof value === 'boolean';
     case 'voiceNotifyEnabled':
       // 工作状态播报开关（全局布尔）：只决定完成 / 出错 / 等确认三档念不念，不影响系统通知弹窗
+      return typeof value === 'boolean';
+    case 'antigravityWatchEnabled':
+      return typeof value === 'boolean';
+    case 'voiceHotkeyEnabled':
+      return typeof value === 'boolean';
+    case 'voiceHotkey':
+      return isValidVoiceHotkey(value);
+    case 'voiceHotkeyMode':
+      return typeof value === 'string' && VOICE_HOTKEY_MODE_SET.has(value);
+    case 'voiceSilenceMs':
+      return (
+        typeof value === 'number' &&
+        Number.isInteger(value) &&
+        value >= VOICE_SILENCE_MIN_MS &&
+        value <= VOICE_SILENCE_MAX_MS
+      );
+    case 'voiceAutoSend':
       return typeof value === 'boolean';
     case 'speechProvider':
       // 识别实现 id；只验形态，存在性由 hear 解析时判——配置校验拿不到运行时注册表

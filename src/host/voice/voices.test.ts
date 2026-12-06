@@ -22,3 +22,10 @@ test('清单里的音色 id 不含 provider 前缀：前缀由注册表统一加
     assert.equal(voice.id.includes('/'), false, `音色 id 不能自带前缀: ${voice.id}`);
   }
 });
+
+test('清单包含多语种补充音色', () => {
+  const ids = new Set(VOICES.map((voice) => voice.id));
+  for (const expected of ['zh-CN-XiaoyiNeural', 'zh-TW-HsiaoChenNeural', 'en-US-AnaNeural', 'en-US-JennyNeural']) {
+    assert.equal(ids.has(expected), true, `缺少预期音色: ${expected}`);
+  }
+});

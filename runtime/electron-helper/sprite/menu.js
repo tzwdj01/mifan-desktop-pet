@@ -65,8 +65,10 @@ Object.assign(PetSprite.prototype, {
     // 第三方菜单项统一收在「更多」下：label 唯一的直接平铺，label 重名的按 owner 分子菜单。
     // 放在最后——「更多」不插在工具项与动作之间。
     const more = S.buildMoreBranch(this.menuItems);
+    const showcaseLeaf = S.showcaseMenuLeaf(this.animations, this.isShowcaseActive());
     const tree = tools.concat(
       S.buildMenuTree(this.animations),
+      showcaseLeaf ? [showcaseLeaf] : [],
       tail,
       more ? [more] : [],
       OPEN_TARGET === 'standalone' ? [{ label: '退出米饭', action: 'quit-app' }] : [],
@@ -176,7 +178,14 @@ Object.assign(PetSprite.prototype, {
       this.quitDesktopApp(); // 独立应用右键「退出米饭」：与托盘 / ⌘Q 共用同一退出链路
       return;
     }
+    if (leaf.action === 'showcase-toggle') {
+      this.toggleShowcase();
+      return;
+    }
     if (!leaf.anim) return;
+    if (this.isShowcaseActive()) {
+      this.stopShowcase({ resume: false });
+    }
     // 回执归属：这一段若来自第三方点播，编号跟着换源走（自播动画传 null）
     const playbackId = typeof leaf.playbackId === 'string' && leaf.playbackId ? leaf.playbackId : null;
     // 文字类（noMirror）朝右是镜像的：点播前强制朝左，避免文字镜像。keepFacing 时跳过（显式值优先）。

@@ -6,6 +6,8 @@
  * @module dsh-pet/src/standalone/settings-page/script/pets
  */
 
+import { BRAND_PET_NAME } from '../../../shared/brand.ts';
+
 /** 生成宠物面板片段。 */
 export function petsScript(): string {
   return `
@@ -97,6 +99,10 @@ function pickGlobals(main) {
     updateMirrorEnabled: source.updateMirrorEnabled === true,
     updateMirrorUrl: typeof source.updateMirrorUrl === 'string' ? source.updateMirrorUrl : '',
     voiceEnabled: source.voiceEnabled === true,
+    voiceManualWhisperEnabled:
+      typeof source.voiceManualWhisperEnabled === 'boolean'
+        ? source.voiceManualWhisperEnabled
+        : source.voiceEnabled === true,
     voiceName: typeof source.voiceName === 'string' && source.voiceName ? source.voiceName : DEFAULT_VOICE_ID,
     // 识别实现：独立模式只有内置几家，缺值时留空——空值不提交，服务端保留原值
     speechProvider: typeof source.speechProvider === 'string' ? source.speechProvider : '',
@@ -110,6 +116,15 @@ function pickGlobals(main) {
     // 与 voiceTodo/voiceWhisper 的 !== false 写法不同：本项默认关，字段缺失时不能显示成已勾选，
     // 否则设置页显示「开」而播放端拿到 undefined 当成「关」，两边打架。
     voiceNotifyEnabled: source.voiceNotifyEnabled === true,
+    antigravityWatchEnabled: source.antigravityWatchEnabled !== false,
+    voiceHotkeyEnabled: source.voiceHotkeyEnabled !== false,
+    voiceHotkey: typeof source.voiceHotkey === 'string' && source.voiceHotkey.trim() ? source.voiceHotkey.trim() : 'Alt+Space',
+    voiceHotkeyMode: source.voiceHotkeyMode === 'toggle' ? 'toggle' : 'vad',
+    voiceSilenceMs:
+      Number.isInteger(Number(source.voiceSilenceMs)) && Number(source.voiceSilenceMs) >= 500 && Number(source.voiceSilenceMs) <= 4000
+        ? Number(source.voiceSilenceMs)
+        : 1200,
+    voiceAutoSend: source.voiceAutoSend !== false,
     physics: Object.assign({}, FALLBACK_PHYSICS, source.physics || {}),
     font: Object.assign({}, FALLBACK_FONT, source.font || {}),
     chatMemoryRounds: Number.isFinite(Number(source.chatMemoryRounds)) ? Number(source.chatMemoryRounds) : 0,
@@ -143,7 +158,7 @@ function currentPet() {
 }
 
 function entryTabs(keys) {
-  const tabs = keys.map((key) => tabButton(key === 'main' ? '米饭（内置）' : key, key === state.entry, () => {
+  const tabs = keys.map((key) => tabButton(key === 'main' ? '${BRAND_PET_NAME}（内置）' : key, key === state.entry, () => {
     state.entry = key;
     state.petIndex = 0;
     renderPetsPanel();
@@ -163,12 +178,24 @@ function renderPetsPanel() {
   host.textContent = '';
   const keys = Object.keys(state.pets);
   if (keys.length > 1) host.append(entryTabs(keys));
-  host.append(petCard());
+  const petCardNode = petCard();
+  if (petCardNode && petCardNode.setAttribute) petCardNode.setAttribute('data-pet-section', 'pet-basic');
+  host.append(petCardNode);
   if (state.entry === 'main') {
-    for (const builder of globalCards()) host.append(builder());
+    const specs = typeof globalCardSpecs === 'function'
+      ? globalCardSpecs()
+      : globalCards().map((build) => ({ section: 'pet-basic', build }));
+    for (const spec of specs) {
+      const node = spec.build();
+      if (node && node.setAttribute) node.setAttribute('data-pet-section', spec.section);
+      host.append(node);
+    }
   } else {
-    host.append(packNote());
+    const noteNode = packNote();
+    if (noteNode && noteNode.setAttribute) noteNode.setAttribute('data-pet-section', 'pet-pack-note');
+    host.append(noteNode);
   }
+  if (typeof applyConfigSection === 'function') applyConfigSection(state.configSection);
 }
 
 /** 提交用的 physics 段：原配置没写过的可选键不带出去，避免保存时凭空补键。 */
@@ -197,11 +224,18 @@ function petsBody() {
     updateMirrorEnabled: state.globals.updateMirrorEnabled,
     updateMirrorUrl: state.globals.updateMirrorUrl,
     voiceEnabled: state.globals.voiceEnabled,
+    voiceManualWhisperEnabled: state.globals.voiceManualWhisperEnabled,
     voiceName: state.globals.voiceName,
     voiceVolume: state.globals.voiceVolume,
     voiceWhisperEnabled: state.globals.voiceWhisperEnabled,
     voiceTodoEnabled: state.globals.voiceTodoEnabled,
     voiceNotifyEnabled: state.globals.voiceNotifyEnabled,
+    antigravityWatchEnabled: state.globals.antigravityWatchEnabled,
+    voiceHotkeyEnabled: state.globals.voiceHotkeyEnabled,
+    voiceHotkey: state.globals.voiceHotkey,
+    voiceHotkeyMode: state.globals.voiceHotkeyMode,
+    voiceSilenceMs: state.globals.voiceSilenceMs,
+    voiceAutoSend: state.globals.voiceAutoSend,
     // 空串 = 还没读到成品值：不提交，免得用一个本地猜的实现覆盖配置
     ...(state.globals.speechProvider ? { speechProvider: state.globals.speechProvider } : {}),
     // 记忆段整段提交；provider 或地址为空 = 还没读到成品值，不提交，免得覆盖配置

@@ -9,3 +9,11 @@ export { dayKindOf, timeSlotOf } from './time-context/constants.ts';
 export type { TimeSlot } from './time-context/constants.ts';
 export { festivalOf, historyStampOf, timeContextOf } from './time-context/context.ts';
 export type { TimeContextEnv, WeatherFacts } from './time-context/context.ts';
+export {
+  SOLAR_TERM_NAMES,
+  SOLAR_TERM_WINDOW_DAYS,
+  matchSolarTermWindow,
+  solarTermAt,
+  solarTermsOfYear,
+} from './time-context/solar-terms.ts';
+export type { SolarTermName } from './time-context/solar-terms.ts';

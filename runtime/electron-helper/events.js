@@ -31,7 +31,11 @@ PetSprite.prototype.onWorkTick = function onWorkTick(snapshot, tick) {
     // （loop=true），正常不触发 ended；这里不切动画，链就拿不到推进信号，
     // 宠物会卡在那段工作动画上。只改当前段：它结束后走 handleEnded → playIdle。
     // 睡觉时前台那段是睡姿循环：改掉它的 loop/onended 会既打断睡姿又把随机链拽回来，跳过。
-    if (!this.sleeping && S.poolIncludes(this.animations.events?.workStatus ?? [], this.anim)) {
+    if (
+      !this.sleeping &&
+      !this.isShowcaseActive() &&
+      S.poolIncludes(this.animations.events?.workStatus ?? [], this.anim)
+    ) {
       const frontEl = this.front === 0 ? this.videoA : this.videoB;
       if (frontEl) {
         frontEl.loop = false;
@@ -95,8 +99,8 @@ PetSprite.prototype.onWorkTick = function onWorkTick(snapshot, tick) {
       : null; // 非终态：常驻，不设自动收起
   }
   this.renderBubble();
-  // 睡觉：气泡与 workState 已经更新，动画不换——自动来源不该打断睡姿（睡姿循环归睡觉状态机）。
-  if (this.sleeping) return;
+  // 睡觉 / 全动作演示：气泡与 workState 已经更新，动画不换——自动来源不该打断当前演示或睡姿。
+  if (this.sleeping || this.isShowcaseActive()) return;
   // 循环语义：终态播一遍回 idle；非终态多候选档位播一遍 → ended 轮换到下一候选；
   // 非终态单候选档位无限循环。
   const rotating = !terminal && Array.isArray(slot) && slot.length > 1;
@@ -223,7 +227,7 @@ PetSprite.prototype.showWhisper = function showWhisper(text, image, url, duratio
   );
   // 先起动画：它与气泡时长是两个独立参数（duration=0 时动画照播、只是不弹泡）
   // 睡觉：气泡照弹（拒绝台词就是这么来的），动画不换——自动来源不该打断睡姿（睡姿循环归睡觉状态机）。
-  if (name !== null && !this.sleeping) {
+  if (name !== null && !this.sleeping && !this.isShowcaseActive()) {
     this.stopMove();
     this.playOnce(name);
   }
@@ -258,8 +262,8 @@ PetSprite.prototype.showBalanceNow = function showBalanceNow(state, manual) {
     this.renderBubble();
   }, BUBBLE_DURATION_MS);
   // 档位动画：开关关闭的宠物不演；没有百分比语义（纯余额金额）也没有档位可映射
-  // 睡觉：气泡已经亮起，动画不换——自动来源不该打断睡姿（睡姿循环归睡觉状态机）。
-  if (this.sleeping) return;
+  // 睡觉 / 全动作演示：气泡已经亮起，动画不换——不打断当前演示或睡姿。
+  if (this.sleeping || this.isShowcaseActive()) return;
   if (!this.pet.balanceEnabled) return;
   if (p === undefined) return;
   const pool = this.animations.events?.balance;
@@ -410,8 +414,10 @@ function applyAnimLeaf(petId, leaf) {
     if (s.pet.id !== petId) continue;
     const explicitFacing = hit.facing !== undefined;
     if (explicitFacing) s.facing = hit.facing; // 必须在换源前：switchTo 里按它贴 scaleX(-1)
-    if (hit.url !== undefined) s.playUrlOnce(hit.url, hit.playbackId);
-    else if (hit.name !== undefined)
+    if (hit.url !== undefined) {
+      if (typeof s.isShowcaseActive === 'function' && s.isShowcaseActive()) s.stopShowcase({ resume: false });
+      s.playUrlOnce(hit.url, hit.playbackId);
+    } else if (hit.name !== undefined)
       s.onMenuAction({ label: hit.name, anim: hit.name, playbackId: hit.playbackId }, explicitFacing, true);
   }
 }
@@ -639,6 +645,43 @@ async function runManualUpdateCheck(targetSprite) {
   }
 }
 
+let voiceHotkeyCfg = {
+  voiceHotkeyEnabled: true,
+  voiceHotkey: 'Alt+Space',
+  voiceHotkeyMode: 'vad',
+  voiceSilenceMs: 1200,
+  voiceAutoSend: true,
+};
+
+async function syncVoiceHotkeyConfig() {
+  try {
+    const res = await fetch(BASE + '/config', { cache: 'no-store' });
+    if (!res.ok) return;
+    const merged = await res.json();
+    const main = merged && merged.main && typeof merged.main === 'object' ? merged.main : {};
+    const rawSilence = Number(main.voiceSilenceMs);
+    voiceHotkeyCfg = {
+      voiceHotkeyEnabled: main.voiceHotkeyEnabled !== false,
+      voiceHotkey:
+        typeof main.voiceHotkey === 'string' && main.voiceHotkey.trim() ? main.voiceHotkey.trim() : 'Alt+Space',
+      voiceHotkeyMode: main.voiceHotkeyMode === 'toggle' ? 'toggle' : 'vad',
+      voiceSilenceMs: Number.isInteger(rawSilence) && rawSilence >= 500 && rawSilence <= 4000 ? rawSilence : 1200,
+      voiceAutoSend: main.voiceAutoSend !== false,
+    };
+    if (typeof S.setChatVoiceAutoSend === 'function') {
+      S.setChatVoiceAutoSend(voiceHotkeyCfg.voiceAutoSend);
+    }
+    if (CONFIG.petIndex === 0 && window.petBridge && typeof window.petBridge.syncVoiceHotkey === 'function') {
+      await window.petBridge.syncVoiceHotkey({
+        enabled: voiceHotkeyCfg.voiceHotkeyEnabled,
+        accelerator: voiceHotkeyCfg.voiceHotkey,
+      });
+    }
+  } catch {
+    /* 全局语音快捷键配置同步失败时保留上次生效值 */
+  }
+}
+
 async function applyConfigRefresh() {
   try {
     const cfg = await loadConfig();
@@ -659,6 +702,7 @@ async function applyConfigRefresh() {
         intervalHours: cfg.updateCheckIntervalHours,
       });
     }
+    await syncVoiceHotkeyConfig();
   } catch {
     /* 配置热刷新失败静默：下次保存或重启时会再读取 */
   }
@@ -690,6 +734,27 @@ function startLoops() {
     setTimeout(() => void stateLoop(), hit && stateLongPoll ? 0 : 1000);
   };
   void stateLoop();
+
+  // 全局语音输入快捷键：仅主宠窗口注册与监听，启动时同步一次，之后随 config 热刷新重绑
+  if (CONFIG.petIndex === 0 && window.petBridge) {
+    if (typeof window.petBridge.onGlobalVoiceTrigger === 'function') {
+      window.petBridge.onGlobalVoiceTrigger((payload) => {
+        const target = sprites[0];
+        if (target && typeof target.handleGlobalVoiceTrigger === 'function') {
+          target.handleGlobalVoiceTrigger(payload, voiceHotkeyCfg);
+        }
+      });
+    }
+    if (typeof window.petBridge.onVoiceHotkeyConflict === 'function') {
+      window.petBridge.onVoiceHotkeyConflict((payload) => {
+        const target = sprites[0];
+        if (target && typeof target.showVoiceHotkeyConflict === 'function') {
+          target.showVoiceHotkeyConflict(payload && payload.accelerator);
+        }
+      });
+    }
+  }
+  void syncVoiceHotkeyConfig();
 
   // 独立应用首窗：启动 15 秒后检查一次，之后按用户配置小时间隔周期轮询，关闭开关立即停定时器。
   if (OPEN_TARGET === 'standalone' && CONFIG.petIndex === 0) {

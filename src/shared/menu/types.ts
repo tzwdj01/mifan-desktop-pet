@@ -28,6 +28,7 @@ export interface MenuLeaf {
     | 'set-display'
     | 'roam-toggle'
     | 'roam-mode'
+    | 'showcase-toggle'
     | 'sleep'
     | 'wake'
     | 'third-party';

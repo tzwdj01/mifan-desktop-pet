@@ -18,13 +18,22 @@ export const HEAR_SAMPLE_RATE = 16000;
 export const MAX_RECORD_MS = 200_000;
 /** 判静音的峰值阈值（0..1）：低于它视为没听到声音，不白送一次识别。 */
 export const SILENCE_PEAK = 0.002;
-/**
- * 短于它的录音按误触处理。
+/** 短于它的录音按误触处理。
  *
  * 快捷键按住说话时，一次误碰只会录到几十毫秒；这种片段既不值得送去识别，
  * 也不该报「没听到声音」——它跟麦克风有没有声毫无关系。
  */
 export const MIN_RECORD_MS = 300;
+/** VAD 自动停录的原因枚举。 */
+export const RECORD_AUTO_STOP_REASONS = ['silence', 'no-speech'] as const;
+/** VAD 自动停录原因。 */
+export type RecordAutoStopReason = (typeof RECORD_AUTO_STOP_REASONS)[number];
+/** VAD 默认语音触发峰值阈值（0..1）。 */
+export const DEFAULT_VAD_SPEECH_THRESHOLD = 0.012;
+/** VAD 默认说话后静音自动结束时长（ms）。 */
+export const DEFAULT_VAD_SILENCE_MS = 1200;
+/** VAD 默认无语音超时时长（ms）。 */
+export const DEFAULT_VAD_NO_SPEECH_MS = 6000;
 /** 等识别结果的上限（ms）：宿主自己 30s 超时，这里留点余量先等它回结构化失败。 */
 const HEAR_TIMEOUT_MS = 40_000;
 /** 每块采集的样本数：1024 样本 @16kHz = 64ms，松手后等待补齐尾音的时长也按它算。 */
@@ -57,6 +66,119 @@ export interface HearRecorder {
   stop(): Promise<RecordedClip | null>;
   /** 丢弃录音并释放麦克风；可重复调用。 */
   cancel(): void;
+}
+
+/** VAD 跟踪器配置项。 */
+export interface VadTrackerOptions {
+  /** 认定为有效语音的采样峰值阈值（0..1，默认 {@link DEFAULT_VAD_SPEECH_THRESHOLD}）。 */
+  readonly speechThreshold?: number;
+  /** 检测到说话后，连续静音达到该时长即自动结束（ms，默认 {@link DEFAULT_VAD_SILENCE_MS}）。 */
+  readonly silenceStopMs?: number;
+  /** 从未检测到有效语音时，达到该超时即自动结束（ms，默认 {@link DEFAULT_VAD_NO_SPEECH_MS}）。 */
+  readonly noSpeechTimeoutMs?: number;
+  /** 首次检测到有效语音时触发（仅一次）。 */
+  readonly onSpeechStart?: () => void;
+  /** 达到停顿或无语音超时时触发（仅一次）。 */
+  readonly onAutoStop?: (reason: RecordAutoStopReason) => void;
+}
+
+/** `startRecording` 可选配置：保持零参数调用完全兼容。 */
+export type StartRecordingOptions = VadTrackerOptions;
+
+/** 纯状态机形式的实时 VAD 跟踪器（便于单测与录音流共用）。 */
+export interface VadTracker {
+  /** 喂入一帧音频采样或已算好的峰值与帧时长（ms）；触发自动结束时返回原因，否则返回 null。 */
+  push(input: Float32Array | number, durationMs?: number): RecordAutoStopReason | null;
+  hasSpeech(): boolean;
+  isStopped(): boolean;
+  elapsedMs(): number;
+  silenceMs(): number;
+  reset(): void;
+}
+
+function floatPeakOf(samples: Float32Array): number {
+  let peak = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const s = samples[i];
+    const v = s < 0 ? -s : s;
+    if (v > peak) peak = v;
+  }
+  return peak;
+}
+
+/**
+ * 创建纯逻辑 VAD 跟踪器：检测到峰值超过 `speechThreshold` 后开始计时，
+ * 随后连续静音达 `silenceStopMs` 时触发 `onAutoStop('silence')`；
+ * 若在 `noSpeechTimeoutMs` 内始终未检测到说话，触发 `onAutoStop('no-speech')`。
+ */
+export function createVadTracker(opts: VadTrackerOptions = {}): VadTracker {
+  const speechThreshold =
+    typeof opts.speechThreshold === 'number' && Number.isFinite(opts.speechThreshold) && opts.speechThreshold > 0
+      ? opts.speechThreshold
+      : DEFAULT_VAD_SPEECH_THRESHOLD;
+  const silenceStopMs =
+    typeof opts.silenceStopMs === 'number' && Number.isFinite(opts.silenceStopMs) && opts.silenceStopMs > 0
+      ? opts.silenceStopMs
+      : DEFAULT_VAD_SILENCE_MS;
+  const noSpeechTimeoutMs =
+    typeof opts.noSpeechTimeoutMs === 'number' && Number.isFinite(opts.noSpeechTimeoutMs) && opts.noSpeechTimeoutMs > 0
+      ? opts.noSpeechTimeoutMs
+      : DEFAULT_VAD_NO_SPEECH_MS;
+
+  let speechStarted = false;
+  let stopped = false;
+  let totalMs = 0;
+  let consecutiveSilenceMs = 0;
+
+  return {
+    push(input, durationMs) {
+      if (stopped) return null;
+      const chunkMs =
+        typeof durationMs === 'number' && Number.isFinite(durationMs) && durationMs >= 0
+          ? durationMs
+          : typeof input === 'number'
+            ? 0
+            : (input.length / HEAR_SAMPLE_RATE) * 1000;
+      const peak = typeof input === 'number' ? input : floatPeakOf(input);
+      totalMs += chunkMs;
+
+      if (peak > speechThreshold) {
+        if (!speechStarted) {
+          speechStarted = true;
+          opts.onSpeechStart?.();
+        }
+        consecutiveSilenceMs = 0;
+        return null;
+      }
+
+      if (speechStarted) {
+        consecutiveSilenceMs += chunkMs;
+        if (consecutiveSilenceMs >= silenceStopMs) {
+          stopped = true;
+          opts.onAutoStop?.('silence');
+          return 'silence';
+        }
+        return null;
+      }
+
+      if (totalMs >= noSpeechTimeoutMs) {
+        stopped = true;
+        opts.onAutoStop?.('no-speech');
+        return 'no-speech';
+      }
+      return null;
+    },
+    hasSpeech: () => speechStarted,
+    isStopped: () => stopped,
+    elapsedMs: () => totalMs,
+    silenceMs: () => consecutiveSilenceMs,
+    reset: () => {
+      speechStarted = false;
+      stopped = false;
+      totalMs = 0;
+      consecutiveSilenceMs = 0;
+    },
+  };
 }
 
 /** 浏览器能不能录音；非安全上下文（http 且非 localhost）下 `mediaDevices` 根本不存在。 */
@@ -194,24 +316,35 @@ export async function hearAudio(url: string, audio: string, signal?: AbortSignal
  * @returns 录音句柄。
  * @throws {Error} 拿不到麦克风时（没权限、设备被占、非安全上下文）——原文交给调用方展示。
  */
-export async function startRecording(): Promise<HearRecorder> {
+export async function startRecording(opts?: StartRecordingOptions): Promise<HearRecorder> {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
   const ctx = new AudioContext({ sampleRate: HEAR_SAMPLE_RATE });
   const source = ctx.createMediaStreamSource(stream);
   const processor = ctx.createScriptProcessor(BLOCK_SAMPLES, 1, 1);
   const chunks: Float32Array[] = [];
   const maxSamples = Math.floor((MAX_RECORD_MS / 1000) * HEAR_SAMPLE_RATE);
+  const hasVad =
+    opts !== undefined &&
+    (opts.onAutoStop !== undefined ||
+      opts.onSpeechStart !== undefined ||
+      opts.silenceStopMs !== undefined ||
+      opts.noSpeechTimeoutMs !== undefined ||
+      opts.speechThreshold !== undefined);
+  const vad = hasVad ? createVadTracker(opts) : null;
   let frames = 0;
   let closed = false;
 
   processor.onaudioprocess = (event) => {
-    if (frames >= maxSamples) return;
+    if (closed || frames >= maxSamples) return;
     const samples = event.inputBuffer.getChannelData(0);
     const room = maxSamples - frames;
     const take = samples.length > room ? samples.subarray(0, room) : samples;
     // 必须复制：inputBuffer 的底层数组每帧复用，直接存引用会得到一堆相同的数据
     chunks.push(new Float32Array(take));
     frames += take.length;
+    if (vad && !vad.isStopped()) {
+      vad.push(take, (take.length / HEAR_SAMPLE_RATE) * 1000);
+    }
   };
   source.connect(processor);
   processor.connect(ctx.destination);

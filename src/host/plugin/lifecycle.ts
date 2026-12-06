@@ -17,6 +17,8 @@ export type LifecycleInput = {
   ctx: HostContext;
   /** 可选：停止 Codex 会话日志监控器。 */
   stopCodexWatch?: () => void;
+  /** 可选：停止 Antigravity 会话日志监控器。 */
+  stopAntigravityWatch?: () => void;
 } & Pick<PetLookup, 'lock'> &
   Pick<DesktopHelper, 'markDisposed'> &
   Pick<HostSetup, 'playback'> &
@@ -34,6 +36,7 @@ export function registerLifecycle(deps: LifecycleInput): void {
     playback,
     state,
     stopCodexWatch,
+    stopAntigravityWatch,
     stopDownloadSlotTimer,
     stopHelper,
     stopWorkStatusFlush,
@@ -43,6 +46,7 @@ export function registerLifecycle(deps: LifecycleInput): void {
   ctx.effect(() => () => {
     markDisposed();
     stopCodexWatch?.();
+    stopAntigravityWatch?.();
     // 工作状态的补写定时器：卸载后它到点已经没有意义（叶子连同长轮询一起收尾），清掉免得挂着
     stopWorkStatusFlush();
     // 下载日志的「清槽」定时器：同上，卸载后它到点已经没有意义

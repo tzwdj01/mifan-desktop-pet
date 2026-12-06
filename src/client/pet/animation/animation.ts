@@ -65,6 +65,10 @@ export interface OwnAnimationDeps {
   initiallyFrozen: boolean;
   /** 素材加载器；缺省用带超时的默认实现。 */
   loader?: AssetLoader;
+  /** 加载/解码/起播失败通知（全动作演示用于自动跳过缺失素材）。 */
+  onLoadError?: (anim: string) => void;
+  /** 当前是否处于暂停态（全动作演示暂停切换首帧后维持暂停）。 */
+  isPaused?: () => boolean;
 }
 
 /** 动画链对外能力。 */
@@ -155,8 +159,14 @@ export function createOwnAnimation(deps: OwnAnimationDeps): OwnAnimation {
     el.autoplay = true;
     el.playsInline = true;
     el.onended = nextOnce ? (event: Event) => deps.onEnded(handleEnded(event)) : null;
-    // 元素级解码失败只补一条回执，不改播放控制；换源时与 onended 一起清掉。
-    el.onerror = cuePlaybackId === null ? null : () => reportOnce(cuePlaybackId, 'failed', REASON_DECODE);
+    // 元素级解码失败补回执并通知上层（演示模式可自动跳过）；换源时与 onended 一起清掉。
+    el.onerror = () => {
+      if (cuePlaybackId !== null) reportOnce(cuePlaybackId, 'failed', REASON_DECODE);
+      if (mounted && pending?.gen === swapGen) {
+        pending = null;
+        deps.onLoadError?.(next);
+      }
+    };
     // fetch + blob 一次拿全文件，绕开 video 流式加载在 DSH WebServer 上偶发的 stalled。
     const assetUrl = animationAssetUrl({
       cueUrl: url,
@@ -187,6 +197,7 @@ export function createOwnAnimation(deps: OwnAnimationDeps): OwnAnimation {
         if (pending?.gen !== swapGen) return; // 已被更新的切换覆盖。
         pending = null; // 释放挂起的换源，避免后续点击困在防重循环里。
         if (cuePlaybackId !== null) reportOnce(cuePlaybackId, 'failed', REASON_ASSET_LOAD);
+        deps.onLoadError?.(next);
         console.warn(
           '[dsh-pet] 素材加载失败 pet=' +
             cfg.id +
@@ -217,14 +228,19 @@ export function createOwnAnimation(deps: OwnAnimationDeps): OwnAnimation {
       playing = cuePlaybackId;
       el.playbackRate = 1;
       el.style.transform = deps.facing() === 'right' ? 'scaleX(-1)' : '';
-      el.play()
-        .then(() => {
-          // 只有 play() 兑现才代表确实开始出画，loadeddata 只代表可解码。
-          if (cuePlaybackId !== null) deps.report(cuePlaybackId, 'playing');
-        })
-        .catch(() => {
-          if (cuePlaybackId !== null) reportOnce(cuePlaybackId, 'failed', REASON_PLAY_REJECTED);
-        });
+      if (deps.isPaused?.() === true) {
+        el.pause();
+      } else {
+        el.play()
+          .then(() => {
+            // 只有 play() 兑现才代表确实开始出画，loadeddata 只代表可解码。
+            if (cuePlaybackId !== null) deps.report(cuePlaybackId, 'playing');
+          })
+          .catch(() => {
+            if (cuePlaybackId !== null) reportOnce(cuePlaybackId, 'failed', REASON_PLAY_REJECTED);
+            deps.onLoadError?.(next);
+          });
+      }
       deps.onFrontReady(el);
     };
     el.addEventListener('loadeddata', onReady);

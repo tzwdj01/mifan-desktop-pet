@@ -3,7 +3,7 @@
  *
  * 原则：
  * 1. 只启用「包处于激活态且磁盘已有对应 .webm/.mov 素材」的动作，缺素材时不破坏现有行为（优雅降级）。
- * 2. 节日动作包支持 `'auto' | 'on' | 'off'`：`'auto'` 时按春节/中秋/万圣/圣诞/跨年前后 3 天自动启用。
+ * 2. 节日动作包支持 `'auto' | 'on' | 'off'`：`'auto'` 时按春节/中秋/万圣/圣诞/跨年前后 3 天及二十四节气前后 1 天自动启用。
  * 3. `events.workStatus` 在 6 项专属动作各自素材就绪时自动替换对应槽位，否则保留已有回落动作。
  * 4. `sleep` 在「仰睡-开始 / 仰睡-循环 / 仰睡-起来」三段全部就绪时自动追加第 2 套睡姿。
  *
@@ -13,6 +13,9 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { entriesAt } from './time-context/lunar.ts';
+import { matchSolarTermWindow, SOLAR_TERM_WINDOW_DAYS } from './time-context/solar-terms.ts';
+
+export { matchSolarTermWindow, SOLAR_TERM_WINDOW_DAYS };
 
 export type FestivalPackMode = 'auto' | 'on' | 'off';
 
@@ -89,9 +92,9 @@ export function matchFestivalWindow(date: Date = new Date()): string | null {
   return null;
 }
 
-/** 判定单个动作包当前是否激活。 */
+/** 判定单个动作包当前是否激活（`'auto'` 时匹配主要节日 ±3 天或二十四节气 ±1 天，节日优先）。 */
 export function isActionPackActive(
-  _packId: string,
+  packId: string,
   enabled: boolean | FestivalPackMode,
   now: Date = new Date(),
 ): { active: boolean; matchedHoliday: string | null } {
@@ -101,8 +104,12 @@ export function isActionPackActive(
   if (enabled === false || enabled === 'off') {
     return { active: false, matchedHoliday: null };
   }
-  const matchedHoliday = matchFestivalWindow(now);
-  return { active: matchedHoliday !== null, matchedHoliday };
+  const matchedFestival = matchFestivalWindow(now);
+  if (matchedFestival !== null) {
+    return { active: true, matchedHoliday: matchedFestival };
+  }
+  const matchedTerm = packId === FESTIVAL_PACK_ID ? matchSolarTermWindow(now, SOLAR_TERM_WINDOW_DAYS) : null;
+  return { active: matchedTerm !== null, matchedHoliday: matchedTerm };
 }
 
 /** 校验 `actionPacks` 配置段合法性。 */

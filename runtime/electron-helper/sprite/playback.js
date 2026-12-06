@@ -60,6 +60,9 @@ Object.assign(PetSprite.prototype, {
         if (this.playback === playbackId) this.playback = null;
         this.reportPlayback(playbackId, 'failed', why === 'video error' ? 'decode-error' : 'asset-load');
       }
+      if (typeof this.isShowcaseActive === 'function' && this.isShowcaseActive()) {
+        this.onShowcaseLoadError(next);
+      }
     };
     const loadTimer = window.setTimeout(() => loadGuard('10s 超时'), 10000);
     el.onerror = () => {
@@ -89,17 +92,25 @@ Object.assign(PetSprite.prototype, {
       this.playback = playbackId || null;
       el.playbackRate = 1;
       el.style.transform = this.facing === 'right' ? 'scaleX(-1)' : '';
-      el.play()
-        .then(() => {
-          // 只有 play() 兑现才代表确实开始出画（loadeddata 只代表可解码）
-          if (playbackId) this.reportPlayback(playbackId, 'playing');
-        })
-        .catch(() => {
-          // 自动播放被拒 / 元素不可播：如实回 failed，不改播放控制
-          if (!playbackId) return;
-          if (this.playback === playbackId) this.playback = null;
-          this.reportPlayback(playbackId, 'failed', 'play-rejected');
-        });
+      if (typeof this.isShowcasePaused === 'function' && this.isShowcasePaused()) {
+        el.pause();
+      } else {
+        el.play()
+          .then(() => {
+            // 只有 play() 兑现才代表确实开始出画（loadeddata 只代表可解码）
+            if (playbackId) this.reportPlayback(playbackId, 'playing');
+          })
+          .catch(() => {
+            // 自动播放被拒 / 元素不可播：如实回 failed，不改播放控制
+            if (playbackId) {
+              if (this.playback === playbackId) this.playback = null;
+              this.reportPlayback(playbackId, 'failed', 'play-rejected');
+            }
+            if (typeof this.isShowcaseActive === 'function' && this.isShowcaseActive()) {
+              this.onShowcaseLoadError(next);
+            }
+          });
+      }
       // 点击 Q 弹：等新动画就位后才压（压的是新点击动画的首帧，与浏览器一致）
       if (this.pendingSquash) {
         this.pendingSquash = false;
@@ -151,6 +162,9 @@ Object.assign(PetSprite.prototype, {
     if (next) {
       // 停住正在播的那一段：宿主停不掉一段视频，完全静止只能由渲染端执行；只堵随机链入口不够，
       // 那个入口要等动画播完才被调用。
+      if (typeof this.isShowcaseActive === 'function' && this.isShowcaseActive()) {
+        this.stopShowcase({ resume: false });
+      }
       this.clearRoamTimer();
       this.stopMove();
       if (el) el.pause();
@@ -232,6 +246,9 @@ Object.assign(PetSprite.prototype, {
     }
     // 已在睡（含正在播「起来」的过渡段）：重复叶子不重放，保持原套
     if (this.sleeping) return;
+    if (typeof this.isShowcaseActive === 'function' && this.isShowcaseActive()) {
+      this.stopShowcase({ resume: false });
+    }
     this.sleeping = true;
     this.sleepSet = { start: state.start, loop: state.loop, end: state.end };
     this.sleepPhase = 'start';
@@ -267,6 +284,7 @@ Object.assign(PetSprite.prototype, {
     // 睡觉：随机链整个停住——不掷骰、不自己走、不自己翻朝向。醒来时 setSleep 先播 end，
     // 播完由 handleEnded 清掉睡觉态再回到这里（那时 sleeping 已经为 false）。
     if (this.sleeping) return;
+    if (typeof this.isShowcaseActive === 'function' && this.isShowcaseActive()) return;
     this.stopMove();
     const { animations, animationWeights } = { animations: this.animations, animationWeights: this.weights };
     const roll = Math.random();
@@ -342,6 +360,7 @@ Object.assign(PetSprite.prototype, {
     // 恢复档位」：持锁者每投一次带 anim 的气泡，说话动画播完就把工作状态动画点回来。
     // 播放回执已在上面上报，不受这一行影响。
     if (this.frozen) return;
+    if (typeof this.handleShowcaseEnded === 'function' && this.handleShowcaseEnded()) return;
     const { animations } = { animations: this.animations };
     if (this.pendingRoam && this.pendingRoam.waitingTurn && animations.turn.includes(this.anim)) {
       const next = this.facing === 'left' ? 'right' : 'left';
@@ -401,6 +420,7 @@ Object.assign(PetSprite.prototype, {
     if (this.frozen) return false;
     // 睡觉：自动来源不接管动画——睡姿循环整段归睡觉状态机，醒来由 end 播完回随机链。
     if (this.sleeping) return false;
+    if (typeof this.isShowcaseActive === 'function' && this.isShowcaseActive()) return false;
     const state = this.workState;
     if (!state || state === 'success' || state === 'error') return false;
     const pool = this.animations.events?.workStatus;

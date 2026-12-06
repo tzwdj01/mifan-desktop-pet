@@ -29,6 +29,24 @@ export interface StandaloneSettingsService {
     apiKey?: string;
     useChatConfig?: boolean;
   }): Promise<{ ok: boolean; status?: number; endpoint?: string; text?: string; message: string }>;
+  /** 可选：测试自定义语音合成（TTS）连接并试听音频。 */
+  testTtsConnection?(input: {
+    protocol?: 'mimo-chat-audio' | 'openai-speech';
+    useAsrConfig?: boolean;
+    baseUrl?: string;
+    model?: string;
+    voice?: string;
+    stylePrompt?: string;
+    referenceAudioPath?: string;
+    format?: 'wav' | 'mp3';
+    apiKey?: string;
+    text?: string;
+  }): Promise<{ ok: boolean; message: string; audioBase64?: string; contentType?: string }>;
+  /** 可选：保存自定义音色克隆参考音频样本。 */
+  saveTtsSample?(input: {
+    fileName: string;
+    dataBase64: string;
+  }): Promise<{ ok: true; path: string; fileName: string; bytes: number } | { ok: false; message: string }>;
   /** 可选：拉取端点声明可用的模型。 */
   discoverModels?(input: ModelDiscoveryInput): Promise<ModelDiscoveryResult>;
   /** 可选：按已保存的服务商与密钥查询余额。 */
@@ -88,6 +106,24 @@ const settingsSchema = z
       .strict()
       .optional(),
     clearAsrKey: z.boolean().optional(),
+    /** 自定义语音合成（TTS / 小米 MiMo）配置。 */
+    tts: z
+      .object({
+        enabled: z.boolean().optional(),
+        protocol: z.enum(['mimo-chat-audio', 'openai-speech']).optional(),
+        useAsrConfig: z.boolean().optional(),
+        baseUrl: endpoint.optional(),
+        model: z.string().max(200).optional(),
+        voice: z.string().max(200).optional(),
+        stylePrompt: z.string().max(1000).optional(),
+        referenceAudioPath: z.string().max(1024).optional(),
+        format: z.enum(['wav', 'mp3']).optional(),
+        apiKey: z.string().max(4096).optional(),
+      })
+      .strict()
+      .optional(),
+    clearTtsKey: z.boolean().optional(),
+    clearTtsSample: z.boolean().optional(),
     webSearch: z.boolean().optional(),
     automaticWhispers: z.boolean().optional(),
     whisperIntervalSec: z.number().int().min(60).max(86400).optional(),
@@ -112,6 +148,8 @@ const publicNames = [
   'profiles',
   'services',
   'asrPresets',
+  'ttsPresets',
+  'mimoVoices',
   'savedKeys',
   'automaticWhispers',
   'whisperIntervalSec',
@@ -120,6 +158,7 @@ const publicNames = [
   'hasKey',
   'hasDeepseekKey',
   'asr',
+  'tts',
   'webSearch',
 ] as const;
 /** 过滤出可公开的设置字段。 */

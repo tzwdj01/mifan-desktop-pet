@@ -51,4 +51,10 @@ export interface CardHub {
   sleeping(): boolean;
   /** 此刻是否被占用锁冻结：锁的语义是「把控制权交给第三方」，睡觉闸门对它让路。 */
   locked(): boolean;
+  /** 当前是否处于全动作演示模式。 */
+  showcaseActive?(): boolean;
+  /** 停止全动作演示（resume=true 时恢复正常动画链）。 */
+  stopShowcase?(resume: boolean): void;
+  /** 消费一次演示段结束（返回 true 表示由演示模式接管）。 */
+  consumeShowcaseEnded?(skipped?: boolean): boolean;
 }

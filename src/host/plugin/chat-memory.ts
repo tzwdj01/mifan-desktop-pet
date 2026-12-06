@@ -249,9 +249,12 @@ export function createChatMemory(deps: ChatMemoryInput) {
     // 明确失败、不生成不写 S——写下去就是一只已不存在宠物的幽灵叶子（常驻到进程重启）。
     if (!found) return { ok: false, reason: 'unknown-pet', message: '没有这只桌宠：' + petId };
     // 每一类语音由自己的开关决定：周期调度看 voiceWhisperEnabled，手动触发（右键菜单、
-    // 斜杠命令）看 voiceEnabled。叶子不带 voiceTo = 谁都不念，气泡照旧弹。
+    // 斜杠命令）优先看 voiceManualWhisperEnabled（旧配置未显式写该字段时回落 voiceEnabled）。
     const whisperVoiceOn = cfg.main?.voiceWhisperEnabled === true;
-    const manualVoiceOn = cfg.main?.voiceEnabled === true;
+    const manualVoiceOn =
+      typeof cfg.main?.voiceManualWhisperEnabled === 'boolean'
+        ? cfg.main.voiceManualWhisperEnabled
+        : cfg.main?.voiceEnabled === true;
     const voiceOff = kind === 'whisper' ? !whisperVoiceOn : !manualVoiceOn;
     const target = voiceOff ? undefined : (voiceTo ?? voiceTargetFor(found.pet));
     const system = petSystemPrompt(found, { env: await currentEnvironment() });

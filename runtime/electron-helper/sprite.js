@@ -121,6 +121,7 @@ class PetSprite {
     this.stopSquash();
     this.stopMove();
     this.clearRoamTimer();
+    if (typeof this.clearShowcaseSkipTimer === 'function') this.clearShowcaseSkipTimer();
     this.el.remove();
   }
 

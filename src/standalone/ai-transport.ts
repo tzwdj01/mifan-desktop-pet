@@ -9,12 +9,31 @@
 import OpenAI from 'openai';
 import Anthropic from '@anthropic-ai/sdk';
 import { randomUUID } from 'node:crypto';
+import type { PetImageMediaType } from '../host/image-attachment.ts';
 import type { StandaloneAiSettings } from './ai-config.ts';
 import { BUILTIN_SERVICES, sameEndpoint } from './services.ts';
 
 /** fetch 的形状，便于测试替换。 */
 export type AiFetch = typeof globalThis.fetch;
-/** 一条纯文本消息。 */
+/** 多模态消息里的图片分片（已读成 base64）。 */
+export interface AiImagePart {
+  type: 'image';
+  mediaType: PetImageMediaType;
+  dataBase64: string;
+}
+/** 多模态消息里的文本分片。 */
+export interface AiTextPart {
+  type: 'text';
+  text: string;
+}
+/** 一条消息的正文：纯文本或多模态分片数组。 */
+export type AiMessageContent = string | Array<AiTextPart | AiImagePart>;
+/** 一条发往传输层的消息（纯文本或图文混合）。 */
+export interface AiMessage {
+  role: 'user' | 'assistant';
+  content: AiMessageContent;
+}
+/** 一条纯文本消息（向后兼容导出）。 */
 export interface AiTextMessage {
   role: 'user' | 'assistant';
   content: string;
@@ -22,7 +41,7 @@ export interface AiTextMessage {
 /** 一次请求的系统提示与消息序列。 */
 export interface AiRequest {
   system: string;
-  messages: AiTextMessage[];
+  messages: AiMessage[];
   /** 仅交互对话路径置 true；碎碎念与连接测试保持缺省/false。 */
   allowWebSearch?: boolean;
 }
@@ -124,25 +143,104 @@ export function isolatedFetch(settings: Readonly<StandaloneAiSettings>, fetcher:
   };
 }
 
-function buildOpenAiMessages(
+/** 把内部消息序列转为 OpenAI 兼容协议的消息数组。 */
+export function buildOpenAiMessages(
   system: string,
-  messages: readonly AiTextMessage[],
+  messages: readonly AiMessage[],
 ): OpenAI.Chat.Completions.ChatCompletionMessageParam[] {
-  return [...(system ? [{ role: 'system' as const, content: system }] : []), ...messages];
+  const mapped: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = messages.map((msg) => {
+    if (typeof msg.content === 'string') {
+      return { role: msg.role, content: msg.content };
+    }
+    if (msg.role === 'assistant') {
+      return {
+        role: 'assistant',
+        content: msg.content
+          .filter((part): part is AiTextPart => part.type === 'text')
+          .map((part) => ({ type: 'text' as const, text: part.text })),
+      };
+    }
+    return {
+      role: 'user',
+      content: msg.content.map((part) =>
+        part.type === 'text'
+          ? { type: 'text' as const, text: part.text }
+          : {
+              type: 'image_url' as const,
+              image_url: { url: `data:${part.mediaType};base64,${part.dataBase64}` },
+            },
+      ),
+    };
+  });
+  return [...(system ? [{ role: 'system' as const, content: system }] : []), ...mapped];
 }
 
 /** 构造启用 DeepSeek 联网搜索时的消息列表（不原地修改入参，仅在末条 user 消息追加结尾提醒）。 */
 export function buildDeepseekSearchMessages(
   system: string,
-  messages: readonly AiTextMessage[],
+  messages: readonly AiMessage[],
 ): OpenAI.Chat.Completions.ChatCompletionMessageParam[] {
   const searchSystem = system ? `${system}\n${DEEPSEEK_WEB_SEARCH_HINT}` : DEEPSEEK_WEB_SEARCH_HINT;
-  const copied = messages.map((msg) => ({ ...msg }));
+  const copied: AiMessage[] = messages.map((msg) => ({
+    role: msg.role,
+    content: Array.isArray(msg.content) ? msg.content.map((part) => ({ ...part })) : msg.content,
+  }));
   const last = copied[copied.length - 1];
   if (last && last.role === 'user') {
-    last.content = `${last.content}\n\n${DEEPSEEK_WEB_SEARCH_USER_TAIL}`;
+    if (typeof last.content === 'string') {
+      last.content = `${last.content}\n\n${DEEPSEEK_WEB_SEARCH_USER_TAIL}`;
+    } else {
+      let textIdx = -1;
+      for (let i = last.content.length - 1; i >= 0; i--) {
+        if (last.content[i]?.type === 'text') {
+          textIdx = i;
+          break;
+        }
+      }
+      if (textIdx >= 0) {
+        const part = last.content[textIdx] as AiTextPart;
+        last.content[textIdx] = {
+          type: 'text',
+          text: `${part.text}\n\n${DEEPSEEK_WEB_SEARCH_USER_TAIL}`,
+        };
+      } else {
+        last.content.push({ type: 'text', text: DEEPSEEK_WEB_SEARCH_USER_TAIL });
+      }
+    }
   }
   return buildOpenAiMessages(searchSystem, copied);
+}
+
+/** 把内部消息序列转为 Anthropic Messages API 的消息数组。 */
+function buildAnthropicMessages(messages: readonly AiMessage[]): Anthropic.MessageParam[] {
+  return messages.map((msg) => {
+    if (typeof msg.content === 'string') {
+      return { role: msg.role, content: msg.content };
+    }
+    if (msg.role === 'assistant') {
+      return {
+        role: 'assistant',
+        content: msg.content
+          .filter((part): part is AiTextPart => part.type === 'text')
+          .map((part) => ({ type: 'text' as const, text: part.text })),
+      };
+    }
+    return {
+      role: 'user',
+      content: msg.content.map((part) =>
+        part.type === 'text'
+          ? { type: 'text' as const, text: part.text }
+          : {
+              type: 'image' as const,
+              source: {
+                type: 'base64' as const,
+                media_type: part.mediaType,
+                data: part.dataBase64,
+              },
+            },
+      ),
+    };
+  });
 }
 
 /** 从 DeepSeek SSE `delta.server_tool_calls` 提取本块携带的搜索关键词列表（未含工具块返回 undefined）。 */
@@ -242,7 +340,7 @@ export async function* sdkTextStream(
     model: settings.model,
     max_tokens: settings.maxTokens,
     system: request.system,
-    messages: request.messages,
+    messages: buildAnthropicMessages(request.messages),
     stream: true as const,
     ...(opus ? { thinking: { type: 'adaptive' as const }, output_config: { effort: 'low' as const } } : {}),
   };
@@ -272,4 +370,66 @@ export function isAuthenticationFailure(error: unknown): boolean {
 /** 判断是否为限流失败。 */
 export function isRateLimitFailure(error: unknown): boolean {
   return error instanceof OpenAI.RateLimitError || error instanceof Anthropic.RateLimitError;
+}
+
+const VISION_UNSUPPORTED_PATTERNS: readonly string[] = [
+  'image_url',
+  'vision',
+  'multimodal',
+  'unknown variant',
+  'invalid type: sequence',
+  'expected a string',
+  'does not support image',
+  'image input',
+  'not supported',
+  'api.deepseek.com',
+];
+
+function errorStatusOf(error: unknown): number | undefined {
+  if (error instanceof OpenAI.BadRequestError || error instanceof Anthropic.BadRequestError) return 400;
+  if (typeof error === 'object' && error !== null && 'status' in error) {
+    const status = (error as { status?: unknown }).status;
+    return typeof status === 'number' ? status : undefined;
+  }
+  return undefined;
+}
+
+function errorTextOf(error: unknown): string {
+  const parts: string[] = [];
+  if (error instanceof Error && error.message) {
+    parts.push(error.message);
+  } else if (typeof error === 'object' && error !== null && 'message' in error) {
+    const msg = (error as { message?: unknown }).message;
+    if (typeof msg === 'string' && msg) parts.push(msg);
+  }
+  if (typeof error === 'object' && error !== null && 'error' in error) {
+    const nested = (error as { error?: unknown }).error;
+    if (typeof nested === 'string') parts.push(nested);
+    else if (typeof nested === 'object' && nested !== null && 'message' in nested) {
+      const msg = (nested as { message?: unknown }).message;
+      if (typeof msg === 'string') parts.push(msg);
+    }
+  }
+  if (parts.length === 0) parts.push(String(error));
+  return parts.join(' ').toLowerCase();
+}
+
+function isDeepseekEndpoint(baseUrl?: string): boolean {
+  if (!baseUrl) return false;
+  if (sameEndpoint(baseUrl, 'https://api.deepseek.com')) return true;
+  try {
+    return new URL(baseUrl).hostname.toLowerCase() === 'api.deepseek.com';
+  } catch {
+    return false;
+  }
+}
+
+/** 判断在携带图片时收到的 400 错误是否属于模型不支持识图/多模态。 */
+export function isUnsupportedVisionFailure(error: unknown, hasImages: boolean, baseUrl?: string): boolean {
+  if (!hasImages) return false;
+  if (errorStatusOf(error) !== 400) return false;
+  if (isDeepseekEndpoint(baseUrl)) return true;
+  const text = errorTextOf(error);
+  if (VISION_UNSUPPORTED_PATTERNS.some((pattern) => text.includes(pattern))) return true;
+  return text.includes('unsupported') && (text.includes('image') || text.includes('media') || text.includes('content'));
 }

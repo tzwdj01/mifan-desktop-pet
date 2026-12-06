@@ -1,8 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
+import { POWERCONTEXT_MEMORY_ID } from '../shared/memory.ts';
 import { validateSettings, publicSettings } from './settings.ts';
 import { settingsPage, settingsScript, settingsStyle } from './settings-page.ts';
+import { bootScript } from './settings-page/script/boot.ts';
+import { coreScript } from './settings-page/script/core.ts';
+import { globalsScript } from './settings-page/script/globals.ts';
+import { overlayScript } from './settings-page/script/overlay.ts';
+import { petsScript } from './settings-page/script/pets.ts';
+import { widgetsScript } from './settings-page/script/widgets.ts';
 
 /** 记录到的一条请求。 */
 type RecordedRequest = {
@@ -18,6 +25,7 @@ type FakeElement = {
   hidden: boolean;
   textContent: string;
   dataset: Record<string, string>;
+  files?: unknown[];
   children: unknown[];
   listeners: Record<string, (event?: unknown) => Promise<void> | void>;
   addEventListener: (name: string, fn: (event?: unknown) => Promise<void> | void) => void;
@@ -153,6 +161,14 @@ async function setupPage(): Promise<Page> {
     setTimeout,
     clearTimeout,
     console,
+    FileReader: class {
+      result = '';
+      onload: (() => void) | null = null;
+      readAsDataURL(file: { base64?: string }) {
+        this.result = 'data:audio/wav;base64,' + (file.base64 ?? 'UklGRg==');
+        queueMicrotask(() => this.onload?.());
+      }
+    },
     window: { addEventListener() {}, removeEventListener() {}, innerHeight: 800, confirm: () => false },
     document: {
       getElementById: element,
@@ -209,10 +225,36 @@ async function setupPage(): Promise<Page> {
           }),
         };
       }
-      const clearing =
-        url === '/standalone-ai/settings' && options.body ? JSON.parse(options.body).clearKey === true : false;
-      const clearingAsr =
-        url === '/standalone-ai/settings' && options.body ? JSON.parse(options.body).clearAsrKey === true : false;
+      if (url === '/standalone-ai/test-tts') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            message: '合成成功（mimo-v2.5-tts · mimo_default）',
+            audioBase64: 'UklGRg==',
+            contentType: 'audio/wav',
+          }),
+        };
+      }
+      if (url === '/standalone-ai/tts-sample') {
+        const body = options.body ? (JSON.parse(options.body) as { fileName?: string }) : {};
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            path: '/tmp/dsh-pet/tts-samples/ref-sample.wav',
+            fileName: body.fileName ?? 'ref.wav',
+            bytes: 4096,
+          }),
+        };
+      }
+      const parsedBody = url === '/standalone-ai/settings' && options.body ? JSON.parse(options.body) : {};
+      const clearing = parsedBody.clearKey === true;
+      const clearingAsr = parsedBody.clearAsrKey === true;
+      const clearingTtsKey = parsedBody.clearTtsKey === true;
+      const clearingTtsSample = parsedBody.clearTtsSample === true;
       return {
         ok: true,
         status: 200,
@@ -267,6 +309,39 @@ async function setupPage(): Promise<Page> {
               note: '走 chat-audio',
             },
           ],
+          tts: {
+            enabled: true,
+            protocol: 'mimo-chat-audio',
+            useAsrConfig: true,
+            baseUrl: 'https://tts.example.test/v1',
+            model: 'mimo-v2.5-tts',
+            voice: 'mimo_default',
+            stylePrompt: '轻快自然地说话',
+            referenceAudioPath: clearingTtsSample ? '' : '/tmp/dsh-pet/tts-samples/saved.wav',
+            format: 'wav',
+            hasKey: !clearingTtsKey,
+          },
+          ttsPresets: [
+            {
+              id: 'xiaomi-mimo',
+              label: '小米 MiMo（Chat Audio）',
+              protocol: 'mimo-chat-audio',
+              baseUrl: 'https://tts.example.test/v1',
+              model: 'mimo-v2.5-tts',
+              voice: 'mimo_default',
+              note: '小米 MiMo 预设',
+            },
+            {
+              id: 'openai-speech',
+              label: '自定义（OpenAI /v1/audio/speech）',
+              protocol: 'openai-speech',
+              baseUrl: '',
+              model: 'tts-1',
+              voice: 'alloy',
+              note: 'OpenAI 兼容接口',
+            },
+          ],
+          mimoVoices: ['mimo_default', '冰糖', '茉莉'],
           automaticWhispers: false,
           whisperIntervalSec: 300,
           maxTokens: 1024,
@@ -512,6 +587,48 @@ test('OpenAI 兼容 ASR 配置校验：支持保存、clearAsrKey 并拒绝不�
   );
 });
 
+test('自定义语音合成（TTS / MiMo）配置校验：支持保存、clearTtsKey/clearTtsSample、白名单放行并拒绝不安全地址', () => {
+  const valid = validateSettings({
+    tts: {
+      enabled: true,
+      protocol: 'mimo-chat-audio',
+      useAsrConfig: false,
+      baseUrl: 'https://tts.example.test/v1',
+      model: 'mimo-v2.5-tts',
+      voice: 'mimo_default',
+      stylePrompt: '软萌温柔',
+      referenceAudioPath: '/tmp/dsh-pet/tts-samples/ref-abc123.wav',
+      format: 'wav',
+      apiKey: 'tts-secret',
+    },
+  });
+  assert.equal(valid.tts?.enabled, true);
+  assert.equal(valid.tts?.protocol, 'mimo-chat-audio');
+  assert.equal(valid.tts?.format, 'wav');
+  assert.equal(validateSettings({ clearTtsKey: true }).clearTtsKey, true);
+  assert.equal(validateSettings({ clearTtsSample: true }).clearTtsSample, true);
+
+  assert.throws(() => validateSettings({ tts: { baseUrl: 'https://user:pass@tts.example.test/v1' } }));
+  assert.throws(() => validateSettings({ tts: { baseUrl: 'https://tts.example.test/v1?token=1' } }));
+  assert.throws(() => validateSettings({ tts: { baseUrl: 'file:///etc/passwd' } }));
+  assert.throws(() => validateSettings({ tts: { protocol: 'unknown-proto' } }));
+  assert.throws(() => validateSettings({ tts: { format: 'ogg' } }));
+  assert.throws(() => validateSettings({ tts: { unknownField: true } }));
+
+  const pub = publicSettings({
+    tts: { enabled: true, protocol: 'mimo-chat-audio', hasKey: true },
+    ttsPresets: [{ id: 'mimo-tts', label: 'MiMo' }],
+    mimoVoices: ['mimo_default', '冰糖'],
+    apiKey: 'leaked-secret',
+    keys: { CUSTOM_API_KEY: 'leaked' },
+  });
+  assert.equal('tts' in pub, true);
+  assert.equal('ttsPresets' in pub, true);
+  assert.equal('mimoVoices' in pub, true);
+  assert.equal('apiKey' in pub, false);
+  assert.equal('keys' in pub, false);
+});
+
 test('OpenAI 兼容 ASR UI：支持填入对话地址、测试连接、保存与确认清空 ASR 密钥', async () => {
   const page = await setupPage();
   const settle = () => new Promise((resolve) => setImmediate(resolve));
@@ -582,4 +699,506 @@ test('DeepSeek 联网搜索配置校验、白名单放行与 UI 开关交互', a
   await page.element('settings').listeners.submit({ preventDefault() {} });
   await settle();
   assert.equal(page.lastAiBody().webSearch, false);
+});
+
+test('独立设置页保留米饭品牌、中性视觉主题、热更新控件与全部 7 种中文预设字体名且无 Dokie 残留', () => {
+  assert.ok(settingsPage.includes('米饭桌宠'));
+  assert.ok(settingsScript.includes('米饭'));
+  assert.ok(settingsScript.includes('新猫咪'));
+  assert.ok(settingsScript.includes('喵～'));
+  assert.equal(/dokie|朵朵琪/i.test(settingsPage), false);
+  assert.equal(/dokie|朵朵琪/i.test(settingsScript), false);
+  assert.equal(/dokie|朵朵琪/i.test(settingsStyle), false);
+
+  for (const label of ['软糖体（内置）', '微软雅黑 / 苹方', '幼圆', '楷体', '宋体', '漫画体', '系统默认']) {
+    assert.ok(settingsScript.includes(label), `settingsScript missing Chinese font label: ${label}`);
+  }
+
+  // 保留米饭浅色中性主题（禁止混入抹茶绿 / 暖黄配色），同时具备二级导航样式
+  assert.ok(settingsStyle.includes('--dsw-static-blue-500:#3b82f6'));
+  assert.ok(settingsStyle.includes('--dsw-static-neutral-bluish-50:#f9fafb'));
+  assert.equal(settingsStyle.includes('#5E7A26'), false);
+  assert.equal(settingsStyle.includes('#FAF7F0'), false);
+  for (const cssClass of ['.navGroup', '.navGroupHead', '.navSubList', '.navSubCell', '.navGroupChevron']) {
+    assert.ok(settingsStyle.includes(cssClass), `settingsStyle missing 2-level nav class: ${cssClass}`);
+  }
+
+  // 保留米饭热更新与加速镜像控件
+  for (const hotId of ['g-update-mirror-enabled', 'g-update-mirror-url', 'g-hot-update-btn', 'g-hot-restart-btn']) {
+    assert.ok(settingsScript.includes(hotId), `settingsScript missing Mifan hot-update control: ${hotId}`);
+  }
+});
+
+test('设置页侧边栏包含可折叠二级分区、独立碎碎念开关、语音快捷键与 Antigravity 联动控件', () => {
+  for (const snippet of [
+    'class="navGroupHead"',
+    'id="nav-sub-pet"',
+    'id="nav-sub-ai"',
+    'data-section="pet-basic"',
+    'data-section="pet-motion"',
+    'data-section="pet-voice"',
+    'data-section="pet-brain"',
+    'data-section="pet-system"',
+    'data-section="ai-chat"',
+    'data-section="ai-asr"',
+    'data-section="ai-tts"',
+    'id="card-ai-chat"',
+    'id="card-ai-asr"',
+    'id="card-ai-tts"',
+    'id="pet-footer"',
+    'id="ai-footer"',
+  ]) {
+    assert.ok(settingsPage.includes(snippet), `settingsPage missing sidebar/section snippet: ${snippet}`);
+  }
+  for (const token of [
+    'applyConfigSection',
+    'g-voice-manual-whisper',
+    'g-voice-hotkey-enabled',
+    'g-voice-hotkey',
+    'g-voice-hotkey-mode',
+    'g-voice-silence-ms',
+    'g-voice-auto-send',
+    'g-antigravity-watch',
+    'g-agy-watch-state',
+    'antigravity-watcher',
+    'AI_TEST_TTS_URL',
+    'AI_TTS_SAMPLE_URL',
+  ]) {
+    assert.ok(settingsScript.includes(token), `settingsScript missing expected symbol/id: ${token}`);
+  }
+});
+
+test('二级折叠侧边栏：分组折叠展开、切换桌宠与 AI 分区过滤卡片并更新标题', () => {
+  type NavNode = {
+    id: string;
+    hidden: boolean;
+    scrollTop: number;
+    textContent: string;
+    dataset: Record<string, string>;
+    attrs: Record<string, string>;
+    parentNode: NavNode | null;
+    listeners: Record<string, (ev?: unknown) => void>;
+    getAttribute(name: string): string | null;
+    setAttribute(name: string, value: string): void;
+    addEventListener(name: string, fn: (ev?: unknown) => void): void;
+    focus(): void;
+  };
+  const makeNav = (
+    id: string,
+    dataset: Record<string, string> = {},
+    attrs: Record<string, string> = {},
+    parentNode: NavNode | null = null,
+  ): NavNode => ({
+    id,
+    hidden: false,
+    scrollTop: 99,
+    textContent: '',
+    dataset,
+    attrs: { ...attrs },
+    parentNode,
+    listeners: {},
+    getAttribute(name) {
+      return name in this.attrs ? this.attrs[name] : null;
+    },
+    setAttribute(name, value) {
+      this.attrs[name] = String(value);
+    },
+    addEventListener(name, fn) {
+      this.listeners[name] = fn;
+    },
+    focus() {},
+  });
+
+  const subPet = makeNav('nav-sub-pet');
+  const subAi = makeNav('nav-sub-ai');
+  const headPet = makeNav('head-pet', { target: 'nav-sub-pet' }, { 'aria-expanded': 'true' });
+  const headAi = makeNav('head-ai', { target: 'nav-sub-ai' }, { 'aria-expanded': 'true' });
+  const cellChat = makeNav('tab-chat', { tab: 'chat', title: '对话' });
+  const cellPetBasic = makeNav(
+    'tab-config',
+    { tab: 'config', section: 'pet-basic', title: '桌宠设置 · 宠物与外观' },
+    {},
+    subPet,
+  );
+  const cellPetVoice = makeNav(
+    'tab-config-voice',
+    { tab: 'config', section: 'pet-voice', title: '桌宠设置 · 语音与快捷键' },
+    {},
+    subPet,
+  );
+  const cellAiTts = makeNav(
+    'tab-ai-tts',
+    { tab: 'config', section: 'ai-tts', title: 'AI 服务商 · 语音合成（TTS）' },
+    {},
+    subAi,
+  );
+
+  const petCardBasic = makeNav('pet-basic-card', { petSection: 'pet-basic' });
+  const petCardVoice = makeNav('pet-voice-card', { petSection: 'pet-voice' });
+  const aiCardChat = makeNav('card-ai-chat', { aiSection: 'ai-chat' });
+  const aiCardTts = makeNav('card-ai-tts', { aiSection: 'ai-tts' });
+
+  const byIdMap = new Map<string, NavNode>([
+    ['nav-sub-pet', subPet],
+    ['nav-sub-ai', subAi],
+    ['panel-chat', makeNav('panel-chat')],
+    ['panel-config', makeNav('panel-config')],
+    ['page-title', makeNav('page-title')],
+    ['pet-cards', makeNav('pet-cards')],
+    ['pet-footer', makeNav('pet-footer')],
+    ['settings', makeNav('settings')],
+    ['config-scroll', makeNav('config-scroll')],
+  ]);
+
+  const queryMap: Record<string, NavNode[]> = {
+    '.navGroupHead': [headPet, headAi],
+    '.navCell': [cellChat, cellPetBasic, cellPetVoice, cellAiTts],
+    '[data-tab]': [cellChat, cellPetBasic, cellPetVoice, cellAiTts],
+    '[data-pet-section]': [petCardBasic, petCardVoice],
+    '[data-ai-section]': [aiCardChat, aiCardTts],
+  };
+
+  const script = [
+    coreScript('/dsh-pet-7340', {
+      voices: [],
+      defaultVoice: 'edge/zh-CN-XiaoyiNeural',
+      fonts: ['candy'],
+      displays: ['desktop'],
+      corners: ['bottom-right'],
+      physics: {},
+      font: {},
+      weights: { idle: 10, turn: 5, move: 5 },
+      powerContextProviderId: POWERCONTEXT_MEMORY_ID,
+    }),
+    bootScript(),
+    'wireTabs(); globalThis.__nav = { state, selectTab, applyConfigSection };',
+  ].join('\n');
+
+  const ctx: Record<string, unknown> = {
+    URLSearchParams,
+    location: { hash: '', pathname: '/standalone-ai/' },
+    history: { replaceState() {} },
+    document: {
+      getElementById: (id: string) => byIdMap.get(id) ?? null,
+      querySelectorAll: (sel: string) => queryMap[sel] ?? [],
+    },
+  };
+  runInNewContext(script, ctx);
+
+  // 折叠与展开分组
+  headPet.listeners.click();
+  assert.equal(headPet.getAttribute('aria-expanded'), 'false');
+  assert.equal(subPet.hidden, true);
+
+  // 点击子分区会自动重新展开所属分组并仅展示目标分区卡片
+  cellPetVoice.listeners.click();
+  assert.equal(headPet.getAttribute('aria-expanded'), 'true');
+  assert.equal(subPet.hidden, false);
+  assert.equal(byIdMap.get('panel-config')!.hidden, false);
+  assert.equal(byIdMap.get('panel-chat')!.hidden, true);
+  assert.equal(byIdMap.get('pet-cards')!.hidden, false);
+  assert.equal(byIdMap.get('pet-footer')!.hidden, false);
+  assert.equal(byIdMap.get('settings')!.hidden, true);
+  assert.equal(petCardBasic.hidden, true);
+  assert.equal(petCardVoice.hidden, false);
+  assert.equal(aiCardTts.hidden, true);
+  assert.equal(byIdMap.get('page-title')!.textContent, '桌宠设置 · 语音与快捷键');
+  assert.equal(byIdMap.get('config-scroll')!.scrollTop, 0);
+
+  // 切换到 AI TTS 分区：隐藏桌宠卡片与保存栏，只展示 TTS 卡片
+  cellAiTts.listeners.click();
+  assert.equal(byIdMap.get('pet-cards')!.hidden, true);
+  assert.equal(byIdMap.get('pet-footer')!.hidden, true);
+  assert.equal(byIdMap.get('settings')!.hidden, false);
+  assert.equal(aiCardChat.hidden, true);
+  assert.equal(aiCardTts.hidden, false);
+  assert.equal(byIdMap.get('page-title')!.textContent, 'AI 服务商 · 语音合成（TTS）');
+});
+
+test('桌宠全局草稿与卡片：独立手动碎碎念、语音快捷键/VAD、Antigravity 联动与遥测渲染', async () => {
+  type ProbeNode = {
+    nodeType: number;
+    id?: string;
+    attrs: Record<string, string>;
+    dataset: Record<string, string>;
+    children: ProbeNode[];
+    listeners: Record<string, (ev?: unknown) => Promise<void> | void>;
+    value: string;
+    checked: boolean;
+    disabled: boolean;
+    hidden: boolean;
+    textContent: string;
+    blurred?: boolean;
+    setAttribute(name: string, value: string): void;
+    addEventListener(name: string, fn: (ev?: unknown) => Promise<void> | void): void;
+    append(...kids: ProbeNode[]): void;
+    appendChild(kid: ProbeNode): void;
+    blur(): void;
+    readonly firstElementChild: ProbeNode | undefined;
+  };
+  const byId = new Map<string, ProbeNode>();
+  const makeNode = (): ProbeNode => {
+    const el: ProbeNode = {
+      nodeType: 1,
+      attrs: {},
+      dataset: {},
+      children: [],
+      listeners: {},
+      value: '',
+      checked: false,
+      disabled: false,
+      hidden: false,
+      textContent: '',
+      setAttribute(name, value) {
+        el.attrs[name] = String(value);
+        if (name === 'id') {
+          el.id = String(value);
+          byId.set(String(value), el);
+        }
+      },
+      addEventListener(name, fn) {
+        el.listeners[name] = fn;
+      },
+      append(...kids) {
+        el.children.push(...kids);
+      },
+      appendChild(kid) {
+        el.children.push(kid);
+      },
+      blur() {
+        el.blurred = true;
+      },
+      get firstElementChild() {
+        return el.children.find((kid) => kid && kid.nodeType === 1);
+      },
+    };
+    return el;
+  };
+
+  const script = [
+    coreScript('/dsh-pet-7340', {
+      voices: [{ id: 'edge/zh-CN-XiaoyiNeural', name: '晓伊', tag: '女 · 活泼', provider: 'Edge' }],
+      defaultVoice: 'edge/zh-CN-XiaoyiNeural',
+      fonts: ['candy', 'yahei'],
+      displays: ['desktop'],
+      corners: ['bottom-right'],
+      physics: {},
+      font: {},
+      weights: { idle: 10, turn: 5, move: 5 },
+      powerContextProviderId: POWERCONTEXT_MEMORY_ID,
+    }),
+    widgetsScript(),
+    overlayScript(),
+    globalsScript(),
+    petsScript(),
+    'globalThis.__probe = { state, pickGlobals, petsBody, voiceCard, codexBridgeCard, formatWorkSource };',
+  ].join('\n');
+
+  const ctx: Record<string, unknown> = {
+    document: {
+      createElement: makeNode,
+      createElementNS: makeNode,
+      createTextNode: (text: string) => ({ nodeType: 3, textContent: text }),
+      getElementById: (id: string) => byId.get(id) ?? null,
+      querySelectorAll: () => [],
+      addEventListener() {},
+    },
+    location: { hash: '#token=test-tok', pathname: '/standalone-ai/' },
+    history: { replaceState() {} },
+    URLSearchParams,
+    setTimeout,
+    clearTimeout,
+    console,
+    fetch: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        codexWatchEnabled: true,
+        trackedFiles: 1,
+        watchedRoots: [{ path: '/Users/demo/.codex/sessions', exists: true }],
+        antigravityWatchEnabled: true,
+        antigravityTrackedFiles: 2,
+        antigravityWatchedRoots: [{ path: '/Users/demo/.gemini/antigravity/brain', exists: true }],
+        lastEventAt: '2026-12-06T10:00:00.000Z',
+        lastEventSource: 'antigravity-watcher',
+        currentState: 'working',
+        currentTask: '更新设置页',
+      }),
+    }),
+  };
+  runInNewContext(script, ctx);
+
+  const api = ctx.__probe as {
+    state: { globals: Record<string, unknown>; pets: Record<string, unknown[]> };
+    pickGlobals(main: Record<string, unknown>): Record<string, unknown>;
+    petsBody(): Record<string, unknown>;
+    voiceCard(): ProbeNode;
+    codexBridgeCard(): ProbeNode;
+    formatWorkSource(source: string): string;
+  };
+
+  // 默认值与兼容回落
+  const defaults = api.pickGlobals({ voiceEnabled: true });
+  assert.equal(defaults.voiceManualWhisperEnabled, true, '未显式配置时继承 voiceEnabled');
+  assert.equal(defaults.antigravityWatchEnabled, true);
+  assert.equal(defaults.voiceHotkeyEnabled, true);
+  assert.equal(defaults.voiceHotkey, 'Alt+Space');
+  assert.equal(defaults.voiceHotkeyMode, 'vad');
+  assert.equal(defaults.voiceSilenceMs, 1200);
+  assert.equal(defaults.voiceAutoSend, true);
+
+  // 显式覆盖并验证 petsBody 提交字段
+  api.state.globals = api.pickGlobals({
+    voiceEnabled: true,
+    voiceManualWhisperEnabled: false,
+    antigravityWatchEnabled: false,
+    voiceHotkeyEnabled: true,
+    voiceHotkey: 'F8',
+    voiceHotkeyMode: 'toggle',
+    voiceSilenceMs: 2400,
+    voiceAutoSend: false,
+  });
+  api.state.pets = { main: [] };
+  const body = api.petsBody();
+  assert.equal(body.voiceManualWhisperEnabled, false);
+  assert.equal(body.antigravityWatchEnabled, false);
+  assert.equal(body.voiceHotkey, 'F8');
+  assert.equal(body.voiceHotkeyMode, 'toggle');
+  assert.equal(body.voiceSilenceMs, 2400);
+  assert.equal(body.voiceAutoSend, false);
+
+  // 语音卡片渲染与快捷键录入 / 重置
+  const collectIds = (node: ProbeNode, out: Record<string, ProbeNode> = {}): Record<string, ProbeNode> => {
+    const id = node.id || node.attrs?.id;
+    if (id) out[id] = node;
+    for (const kid of node.children ?? []) {
+      if (kid && kid.nodeType === 1) collectIds(kid, out);
+    }
+    return out;
+  };
+  const voiceNodes = collectIds(api.voiceCard());
+  for (const id of [
+    'g-voice',
+    'g-voice-manual-whisper',
+    'g-voice-hotkey-enabled',
+    'g-voice-hotkey',
+    'g-voice-hotkey-reset',
+    'g-voice-hotkey-mode',
+    'g-voice-silence-ms',
+    'g-voice-auto-send',
+  ]) {
+    assert.ok(voiceNodes[id], `voiceCard missing control ${id}`);
+  }
+  const hotkeyInput = voiceNodes['g-voice-hotkey'];
+  hotkeyInput.listeners.keydown({
+    key: 'v',
+    code: 'KeyV',
+    ctrlKey: true,
+    shiftKey: true,
+    altKey: false,
+    metaKey: false,
+    preventDefault() {},
+    stopPropagation() {},
+  });
+  assert.equal(hotkeyInput.value, 'Ctrl+Shift+V');
+  assert.equal(api.state.globals.voiceHotkey, 'Ctrl+Shift+V');
+
+  voiceNodes['g-voice-hotkey-reset'].listeners.click();
+  assert.equal(hotkeyInput.value, 'Alt+Space');
+  assert.equal(api.state.globals.voiceHotkey, 'Alt+Space');
+
+  hotkeyInput.listeners.keydown({
+    key: 'Escape',
+    code: 'Escape',
+    ctrlKey: false,
+    shiftKey: false,
+    altKey: false,
+    metaKey: false,
+    preventDefault() {},
+    stopPropagation() {},
+  });
+  assert.equal(hotkeyInput.blurred, true);
+
+  // Antigravity 联动卡片与遥测渲染
+  assert.equal(api.formatWorkSource('antigravity-watcher'), 'Antigravity 日志监听 (antigravity-watcher)');
+  api.codexBridgeCard();
+  await settle();
+  assert.ok(byId.has('g-antigravity-watch'));
+  assert.match(byId.get('g-agy-watch-state')!.textContent, /Antigravity 自动监听：运行中（已追踪 2 个近期会话日志）/);
+  assert.match(byId.get('g-codex-last-event')!.textContent, /Antigravity 日志监听 \(antigravity-watcher\)/);
+});
+
+test('自定义语音合成（TTS / MiMo）UI：填入 ASR 地址、克隆自动切模型、上传样本、试听、保存与清密钥', async () => {
+  const page = await setupPage();
+  await settle();
+
+  assert.equal(page.element('tts-enabled').checked, true);
+  assert.equal(page.element('tts-base-url').value, 'https://tts.example.test/v1');
+  assert.equal(page.element('tts-model').value, 'mimo-v2.5-tts');
+  assert.equal(page.element('tts-voice').value, 'mimo_default');
+  assert.equal(page.element('tts-key-state').textContent, '已保存 · 不回显');
+  assert.equal(page.element('tts-sample-path').value, '/tmp/dsh-pet/tts-samples/saved.wav');
+  assert.equal(page.element('tts-sample-clear').hidden, false);
+
+  // 填入上方 ASR 地址
+  page.element('asr-base-url').value = 'https://mimo.example.test/v1';
+  page.element('tts-fill-asr').listeners.click();
+  assert.equal(page.element('tts-base-url').value, 'https://mimo.example.test/v1');
+
+  // 音色切为 __clone__ 自动切至克隆模型，切回预设恢复原模型
+  page.element('tts-voice').value = '__clone__';
+  page.element('tts-voice').listeners.input();
+  assert.equal(page.element('tts-model').value, 'mimo-v2.5-tts-voiceclone');
+
+  page.element('tts-voice').value = 'mimo_default';
+  page.element('tts-voice').listeners.input();
+  assert.equal(page.element('tts-model').value, 'mimo-v2.5-tts');
+
+  // 上传参考音频样本自动切回 __clone__ + voiceclone 模型
+  const sampleFile = page.element('tts-sample-file');
+  sampleFile.files = [{ name: 'voice.wav', base64: 'UklGRg==' }];
+  sampleFile.listeners.change();
+  await settle();
+  const sampleReqs = page.requests.filter(({ url }) => url === '/standalone-ai/tts-sample');
+  assert.equal(sampleReqs.length, 1);
+  assert.equal(sampleReqs[0].options.headers['X-DSH-Pet-Token'], 'process-capability');
+  assert.equal(page.element('tts-sample-path').value, '/tmp/dsh-pet/tts-samples/ref-sample.wav');
+  assert.equal(page.element('tts-voice').value, '__clone__');
+  assert.equal(page.element('tts-model').value, 'mimo-v2.5-tts-voiceclone');
+
+  // 测试并试听
+  page.element('tts-api-key').value = 'draft-tts-key';
+  page.element('tts-test-btn').listeners.click();
+  await settle();
+  const ttsTests = page.requests.filter(({ url }) => url === '/standalone-ai/test-tts');
+  assert.equal(ttsTests.length, 1);
+  assert.equal(ttsTests[0].options.headers['X-DSH-Pet-Token'], 'process-capability');
+  assert.match(page.element('tts-test-result').textContent, /合成成功/);
+
+  // 提交表单保存 tts 并清空密钥框
+  await page.element('settings').listeners.submit({ preventDefault() {} });
+  await settle();
+  const savedTts = page.lastAiBody().tts as Record<string, unknown>;
+  assert.equal(savedTts.enabled, true);
+  assert.equal(savedTts.protocol, 'mimo-chat-audio');
+  assert.equal(savedTts.baseUrl, 'https://mimo.example.test/v1');
+  assert.equal(savedTts.model, 'mimo-v2.5-tts-voiceclone');
+  assert.equal(savedTts.voice, '__clone__');
+  assert.equal(savedTts.apiKey, 'draft-tts-key');
+  assert.equal(page.element('tts-api-key').value, '');
+
+  // 删除 TTS 密钥（需确认框）
+  page.element('tts-key-delete').listeners.click();
+  await settle();
+  page.lastDialogActions()[1].listeners.click();
+  await settle();
+  assert.equal(page.lastAiBody().clearTtsKey, true);
+  assert.equal(page.element('tts-key-state').textContent, '尚未设置');
+  assert.equal(page.element('tts-key-actions').hidden, true);
+
+  // 清除参考音频样本
+  page.element('tts-sample-clear').listeners.click();
+  await settle();
+  assert.equal(page.lastAiBody().clearTtsSample, true);
+  assert.equal(page.element('tts-sample-clear').hidden, true);
 });

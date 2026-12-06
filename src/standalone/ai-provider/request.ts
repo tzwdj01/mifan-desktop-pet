@@ -5,43 +5,95 @@
  * 必须始终成立：解析失败必须有明确错误，不返回半成品。
  * @module dsh-pet/src/standalone/ai-provider/request
  */
-import { type AiRequest } from '../ai-transport.ts';
-import { MAX_INPUT_CHARS, inputSchema, textBlock } from './limits.ts';
+import type { PetImageRef } from '../../host/image-attachment.ts';
+import { MAX_IMAGES_PER_REQUEST, MAX_INPUT_CHARS, imageBlock, inputSchema, textBlock } from './limits.ts';
+
+/** 请求解析后的内容分片：文本或已落盘的图片附件引用。 */
+export type ParsedContentBlock = { type: 'text'; text: string } | { type: 'image'; attachment: PetImageRef };
+
+/** 解析后的单条消息：纯文本保持字符串，含图片时保留分片数组。 */
+export interface ParsedMessage {
+  role: 'user' | 'assistant';
+  content: string | ParsedContentBlock[];
+}
+
+/** 解析后的请求（尚未读取图片文件字节）。 */
+export interface ParsedRequest {
+  system: string;
+  messages: ParsedMessage[];
+  allowWebSearch?: boolean;
+}
 
 /**
- * 把调用方输入收敛为纯文本消息。
+ * 把调用方输入收敛为规范化消息（纯文本或含图片附件引用的分片数组）。
  * @param options - 调用方请求。
  * @param model - 当前选中的模型。
- * @returns 规范化请求与可选的取消信号。
- * @throws 输入越界、角色顺序不合法或模型不匹配时抛出。
+ * @returns 规范化请求、是否携带图片与可选的取消信号。
+ * @throws 输入越界、角色顺序不合法、图片块无效或模型不匹配时抛出。
  */
-export function parseRequest(options: unknown, model: string): { request: AiRequest; signal?: AbortSignal } {
+export function parseRequest(
+  options: unknown,
+  model: string,
+): { request: ParsedRequest; hasImages: boolean; signal?: AbortSignal } {
   const parsed = inputSchema.safeParse(options);
   if (!parsed.success || parsed.data.model !== model)
     throw new Error('Invalid standalone AI model selection or input.');
   const { data } = parsed;
-  const messages = data.messages
-    .map((message) => ({
-      role: message.role,
-      content:
-        typeof message.content === 'string'
-          ? message.content
-          : message.content
-              .map((block) => {
-                // 非文本块与 DSH 来源元数据不进入请求：服务商只该看到文本。
-                if (typeof block !== 'object' || block === null || !('type' in block) || block.type !== 'text')
-                  return '';
-                const result = textBlock.safeParse(block);
-                if (!result.success) throw new Error('Invalid standalone AI text input.');
-                return result.data.text;
-              })
-              .join(''),
-    }))
-    .filter((message) => message.content.trim().length > 0);
+  let totalImages = 0;
+  const messages: ParsedMessage[] = data.messages
+    .map((message): ParsedMessage => {
+      if (typeof message.content === 'string') {
+        return { role: message.role, content: message.content };
+      }
+      const blocks: ParsedContentBlock[] = [];
+      let messageImages = 0;
+      for (const block of message.content) {
+        if (typeof block !== 'object' || block === null || !('type' in block)) continue;
+        if (block.type === 'text') {
+          const result = textBlock.safeParse(block);
+          if (!result.success) throw new Error('Invalid standalone AI text input.');
+          blocks.push({ type: 'text', text: result.data.text });
+        } else if (block.type === 'image') {
+          // 仅校验带 attachment 的新格式；不带 attachment 的旧测试/元数据块按非文本忽略。
+          if (!('attachment' in block) || block.attachment === undefined) continue;
+          const result = imageBlock.safeParse(block);
+          if (!result.success) throw new Error('Invalid standalone AI image input.');
+          blocks.push({ type: 'image', attachment: result.data.attachment });
+          messageImages += 1;
+        }
+        // 其他 DSH 来源元数据块不进入请求。
+      }
+      totalImages += messageImages;
+      if (messageImages === 0) {
+        return {
+          role: message.role,
+          content: blocks.map((b) => (b.type === 'text' ? b.text : '')).join(''),
+        };
+      }
+      return {
+        role: message.role,
+        content: blocks.filter((b) => b.type === 'image' || b.text.length > 0),
+      };
+    })
+    .filter((message) =>
+      typeof message.content === 'string'
+        ? message.content.trim().length > 0
+        : message.content.some((b) => b.type === 'image' || b.text.trim().length > 0),
+    );
   const system = data.system ?? '';
-  const size = system.length + messages.reduce((sum, message) => sum + message.content.length, 0);
+  const size =
+    system.length +
+    messages.reduce(
+      (sum, message) =>
+        sum +
+        (typeof message.content === 'string'
+          ? message.content.length
+          : message.content.reduce((partSum, part) => partSum + (part.type === 'text' ? part.text.length : 0), 0)),
+      0,
+    );
   if (
     size > MAX_INPUT_CHARS ||
+    totalImages > MAX_IMAGES_PER_REQUEST ||
     messages.length === 0 ||
     messages[0].role !== 'user' ||
     messages[messages.length - 1]?.role !== 'user'
@@ -54,6 +106,7 @@ export function parseRequest(options: unknown, model: string): { request: AiRequ
       messages,
       ...(data.allowWebSearch ? { allowWebSearch: true } : {}),
     },
+    hasImages: totalImages > 0,
     signal: data.signal,
   };
 }

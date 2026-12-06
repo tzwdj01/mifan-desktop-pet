@@ -25,13 +25,21 @@
   "chatImageEnabled": true,
   "chatAnimationEnabled": true,
   "chatImageLimit": 20,
+  // 控制对话回复自动朗读（不影响碎碎念）
   "voiceEnabled": false,
+  // 控制右键菜单/斜杠命令触发的手动碎碎念语音播报
+  "voiceManualWhisperEnabled": false,
   "voiceName": "edge/zh-CN-XiaoyiNeural",
   "speechProvider": "openai-compatible",
   "voiceVolume": 1,
   "voiceWhisperEnabled": false,
   "voiceTodoEnabled": false,
   "voiceNotifyEnabled": false,
+  "voiceHotkeyEnabled": true,
+  "voiceHotkey": "Alt+Space",
+  "voiceHotkeyMode": "vad",
+  "voiceSilenceMs": 1200,
+  "voiceAutoSend": true,
   "memes": {
     "困死喵": "趴平张大嘴打哈欠眼皮打架，适合犯困、熬夜、想睡觉、懒得动",
     "干饭中": "抱着大白瓷碗埋头狂炫白米饭，适合干饭、饿了、开餐、真香时刻",
@@ -63,6 +71,8 @@
   "updateMirrorEnabled": false,
   "updateMirrorUrl": "",
   "environmentCity": "",
+  // 自动只读监听本机 Antigravity 会话日志联动工作状态
+  "antigravityWatchEnabled": true,
   "workStatusTexts": [
     ["竖起耳朵偷听主人干嘛呢……", "歪头思索中，别催本喵~", "本喵先舔口毛想想……"],
     ["忙着呢忙着呢，别碰我尾巴~", "爪子正在努力打工中…", "喵呜，这步马上搞定！"],

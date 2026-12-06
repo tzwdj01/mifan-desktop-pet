@@ -10,7 +10,18 @@ import { postAction } from '../../../shared/state.ts';
 import { ROUTE_PATH } from '../../../shared/constants.ts';
 import { resolveFontPx } from '../../../shared/fonts.ts';
 import { resolvePetSizePx } from '../../../shared/pet-size.ts';
-import { makeBalanceBubble, makeEnvBubble, makeWhisperBubble } from '../../bubble.ts';
+import {
+  SHOWCASE_IDLE,
+  advanceShowcase,
+  currentShowcaseItem,
+  formatShowcaseDoneText,
+  startShowcase as startShowcaseState,
+  stepShowcase as stepShowcaseState,
+  stopShowcase as stopShowcaseState,
+  toggleShowcasePause as toggleShowcasePauseState,
+  type ShowcaseState,
+} from '../../../shared/showcase.ts';
+import { makeBalanceBubble, makeEnvBubble, makeShowcaseBubble, makeWhisperBubble } from '../../bubble.ts';
 import { makeTodoBubble } from '../../todo-bubble.ts';
 import { petBridge } from '../../settings.ts';
 import { playClickSound } from '../click-sound.ts';
@@ -48,10 +59,18 @@ export function createCardRuntime(rt: PetRuntime) {
   const WhisperBubble = makeWhisperBubble({ h, useState, useEffect, useRef });
   /** 待办气泡：面板本体挂在自己身上，关闭按钮回调装配根。 */
   const TodoBubble = makeTodoBubble({ h, useEffect, useRef });
-  /** 四种气泡的单槽：显隐、停留计时与优先级都在这里。 */
+  /** 全动作演示气泡：进度、动作名与上/下/暂停/停止按钮。 */
+  const ShowcaseBubble = makeShowcaseBubble({ h });
+  /** 气泡单槽：显隐、停留计时与优先级都在这里。 */
   const useBubbleSlots = createBubbleSlots(
     { h, useState, useEffect, useRef },
-    { balanceBubble: BalanceBubble, envBubble: EnvBubble, todoBubble: TodoBubble, whisperBubble: WhisperBubble },
+    {
+      balanceBubble: BalanceBubble,
+      envBubble: EnvBubble,
+      showcaseBubble: ShowcaseBubble,
+      todoBubble: TodoBubble,
+      whisperBubble: WhisperBubble,
+    },
   );
   const useCardState = createCardState({ useState, useRef });
   const useLockFreeze = createLockFreeze({ useEffect, useRef });
@@ -86,6 +105,23 @@ export function createCardRuntime(rt: PetRuntime) {
     const menuActionsRef = useRef<MenuActions | null>(null);
     const entryRef = useRef<CardEntry | null>(null);
     const pendingSquashRef = useRef(false);
+
+    // 全动作演示模式状态与延迟跳帧定时器（提前建在 useBubbleSlots 之前，控制动作通过 ref 转发）。
+    const [showcase, setShowcase] = useState<ShowcaseState>(SHOWCASE_IDLE);
+    const showcaseRef = useRef<ShowcaseState>(showcase);
+    showcaseRef.current = showcase;
+    const showcaseSkipTimerRef = useRef<number | null>(null);
+    const showcaseCtrlRef = useRef<{
+      start: () => void;
+      step: (delta: -1 | 1) => void;
+      togglePause: () => void;
+      stop: (resume: boolean) => void;
+    }>({
+      start: () => undefined,
+      step: () => undefined,
+      togglePause: () => undefined,
+      stop: () => undefined,
+    });
 
     // 成品配置与工作状态的最新值：回调晚于状态更新，只能读 ref。
     const cfgRef = useRef(cfg);
@@ -131,6 +167,11 @@ export function createCardRuntime(rt: PetRuntime) {
       balanceEnabled: cfg.balanceEnabled,
       balanceManual,
       env: env ?? null,
+      showcase,
+      onShowcaseNext: () => showcaseCtrlRef.current.step(1),
+      onShowcasePrev: () => showcaseCtrlRef.current.step(-1),
+      onShowcaseStop: () => showcaseCtrlRef.current.stop(true),
+      onShowcaseTogglePause: () => showcaseCtrlRef.current.togglePause(),
       workStatusEnabled: cfg.workStatusEnabled,
       workTerminal: workStatus?.state === 'success' || workStatus?.state === 'error',
       workSessionId: workStatus?.sessionId ?? null,
@@ -227,10 +268,135 @@ export function createCardRuntime(rt: PetRuntime) {
       stopMove: motion.stopMove,
       stopThrow: () => motion.flight.stop(),
       toggleRoam: () => motion.roam.toggleEnabled(),
+      toggleShowcase: () => {
+        if (showcaseRef.current.active) showcaseCtrlRef.current.stop(true);
+        else showcaseCtrlRef.current.start();
+      },
+      stopShowcase: () => showcaseCtrlRef.current.stop(false),
       tryMove: motion.walk.tryMove,
       warn: (message) => console.warn(message),
     });
     const menuActions = menuActionsRef.current;
+
+    const clearShowcaseSkipTimer = (): void => {
+      if (showcaseSkipTimerRef.current !== null) {
+        window.clearTimeout(showcaseSkipTimerRef.current);
+        showcaseSkipTimerRef.current = null;
+      }
+    };
+
+    const resumeAfterShowcase = (): void => {
+      if (ownAnim.isFrozen() || (liveRef.current.flow?.sleeping() ?? false)) return;
+      if (!(liveRef.current.flow?.resumeWorkStatusAnim() ?? false)) {
+        const idlePool = cfgRef.current.animations.idle;
+        if (idlePool.length) {
+          actions.play(pick(idlePool, card.animRef.current), { once: true, replay: true, cue: null });
+        }
+      }
+      motion.roam.ensureScheduled(1200);
+    };
+
+    const playShowcaseItem = (nextState: ShowcaseState): void => {
+      const item = currentShowcaseItem(nextState);
+      if (!item) {
+        stopShowcase(true);
+        return;
+      }
+      clearShowcaseSkipTimer();
+      if (card.facingRef.current !== 'left') {
+        actions.setFacing('left');
+        card.facingRef.current = 'left';
+      }
+      actions.play(item.name, { once: true, replay: true, cue: null });
+    };
+
+    const startShowcase = (): void => {
+      if (ownAnim.isFrozen() || (liveRef.current.flow?.sleeping() ?? false)) return;
+      const next = startShowcaseState(cfgRef.current.animations);
+      if (!next.active) return;
+      clearShowcaseSkipTimer();
+      motion.flight.stop();
+      liveRef.current.drag.stopFollow();
+      motion.stopMove();
+      motion.roam.clearTimer();
+      showcaseRef.current = next;
+      setShowcase(next);
+      playShowcaseItem(next);
+    };
+
+    const stopShowcase = (resume: boolean): void => {
+      clearShowcaseSkipTimer();
+      if (!showcaseRef.current.active) return;
+      const next = stopShowcaseState();
+      showcaseRef.current = next;
+      setShowcase(next);
+      if (resume) resumeAfterShowcase();
+    };
+
+    const toggleShowcasePause = (): void => {
+      if (!showcaseRef.current.active) return;
+      const next = toggleShowcasePauseState(showcaseRef.current);
+      showcaseRef.current = next;
+      setShowcase(next);
+      const el = ownAnim.frontVideo();
+      if (next.paused) {
+        el?.pause();
+      } else if (el?.ended) {
+        consumeShowcaseEnded();
+      } else {
+        void el?.play().catch(() => undefined);
+      }
+    };
+
+    const stepShowcase = (delta: -1 | 1): void => {
+      if (!showcaseRef.current.active) return;
+      const next = stepShowcaseState(showcaseRef.current, delta);
+      if (next.index === showcaseRef.current.index && !showcaseRef.current.paused) return;
+      showcaseRef.current = next;
+      setShowcase(next);
+      playShowcaseItem(next);
+    };
+
+    const consumeShowcaseEnded = (skipped?: boolean): boolean => {
+      if (!showcaseRef.current.active) return false;
+      if (showcaseRef.current.paused) return true;
+      const res = advanceShowcase(showcaseRef.current, { ...(skipped === true ? { skipped: true } : {}) });
+      showcaseRef.current = res.state;
+      setShowcase(res.state);
+      if (res.done) {
+        clearShowcaseSkipTimer();
+        liveRef.current.flow?.speak(formatShowcaseDoneText(res.total, res.skipped), undefined, undefined, 5000, false);
+        resumeAfterShowcase();
+        return true;
+      }
+      playShowcaseItem(res.state);
+      return true;
+    };
+
+    const onShowcaseLoadError = (animName: string): void => {
+      if (!showcaseRef.current.active) return;
+      const item = currentShowcaseItem(showcaseRef.current);
+      if (!item || item.name !== animName) return;
+      clearShowcaseSkipTimer();
+      showcaseSkipTimerRef.current = window.setTimeout(() => {
+        showcaseSkipTimerRef.current = null;
+        consumeShowcaseEnded(true);
+      }, 150);
+    };
+
+    showcaseCtrlRef.current = {
+      start: startShowcase,
+      step: stepShowcase,
+      togglePause: toggleShowcasePause,
+      stop: stopShowcase,
+    };
+    liveRef.current.showcaseActive = () => showcaseRef.current.active;
+    liveRef.current.showcasePaused = () => showcaseRef.current.active && showcaseRef.current.paused;
+    liveRef.current.stopShowcase = stopShowcase;
+    liveRef.current.consumeShowcaseEnded = consumeShowcaseEnded;
+    liveRef.current.onShowcaseLoadError = onShowcaseLoadError;
+
+    useEffect(() => () => clearShowcaseSkipTimer(), []);
 
     // 占用锁：宿主靠内存持有，渲染端靠 /state 的 pets.<id>.lock 叶子感知。
     // 冻结只挡自播行为；显式指令（say / anim / position / throw）一概不挡，那正是持锁者要保护的内容。
@@ -238,6 +404,7 @@ export function createCardRuntime(rt: PetRuntime) {
       lock,
       lockTick,
       onFrozen: () => {
+        stopShowcase(false);
         // 光堵随机链不够：它只在动画播完时调用，不暂停会把当前这段播完才停。
         motion.roam.clearTimer();
         motion.stopMove();
@@ -279,6 +446,9 @@ export function createCardRuntime(rt: PetRuntime) {
       sleeping: () => liveRef.current.flow?.sleeping() ?? false,
       // 占用锁：锁的语义是把控制权交给第三方，睡觉的菜单闸门与自动化闸门都对持锁者让路
       locked: () => ownAnim.isFrozen(),
+      showcaseActive: () => showcaseRef.current.active,
+      stopShowcase,
+      consumeShowcaseEnded,
       stopMotion: motion.stopMove,
       tryWalk: motion.walk.tryMove,
       roam: motion.roam,
@@ -291,7 +461,10 @@ export function createCardRuntime(rt: PetRuntime) {
 
     // 睡觉：宿主写叶子、渲染端执行；只在叶子变化时推一次（未变化的重渲染不重播动画）。
     useEffect(() => {
-      if (sleep) flow.applySleep(sleep);
+      if (sleep) {
+        if (sleep.sleeping) stopShowcase(false);
+        flow.applySleep(sleep);
+      }
       // eslint-disable-next-line react-hooks/exhaustive-deps -- 只按叶子变化次数触发，sleep 是当拍快照
     }, [sleepTick]);
 
@@ -328,6 +501,7 @@ export function createCardRuntime(rt: PetRuntime) {
         }
         // 入睡过渡里被点：这次入睡作废，按普通点击处理（挤压 + 音效 + 点击回应），不再播「起来」
         if (phase === 'start') void postAction(ROUTE_PATH + '/wake?pet=' + encodeURIComponent(cfg.id));
+        if (showcaseRef.current.active) stopShowcase(false);
         drag.onClick();
       },
       onContextMenu: entry.handleContextMenu,
@@ -335,7 +509,13 @@ export function createCardRuntime(rt: PetRuntime) {
       onPointerEnter: entry.onPointerEnter,
       onPointerLeave: entry.onPointerLeave,
       onPointerMove: drag.onPointerMove,
-      onPointerUp: drag.onPointerUp,
+      onPointerUp: (e) => {
+        drag.onPointerUp(e);
+        if (showcaseRef.current.active && !showcaseRef.current.paused) {
+          const frontEl = ownAnim.frontVideo();
+          if (frontEl?.ended) consumeShowcaseEnded();
+        }
+      },
       rootRef,
       rootStyle,
       size,

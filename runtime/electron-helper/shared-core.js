@@ -6,6 +6,22 @@ var PetShared = (function(exports) {
 
 "use strict";
 
+//#region src/shared/brand.ts
+const BRAND_DISPLAY_NAME = "米饭桌宠";
+const BRAND_PET_NAME = "米饭";
+const BRAND_EN_NAME = "Mifan";
+const BRAND_PRODUCT_NAME = "MifanPet";
+const BRAND_PACKAGE_NAME = "mifan-desktop-pet";
+const BRAND_APP_ID = "com.mifan.pet";
+const BRAND_AUMID_APP = "com.mifan.pet.app";
+const BRAND_AUMID_HELPER = "com.mifan.pet.helper";
+const BRAND_DESKTOP_APP_NAME = "dsh-pet-electron-helper";
+const BRAND_DATA_DIR_NAME = "dsh-pet";
+const BRAND_GITHUB_OWNER = "tzwdj01";
+const BRAND_GITHUB_REPO = "mifan-desktop-pet";
+const BRAND_RELEASES_URL_RE = /^https:\/\/github\.com\/tzwdj01\/mifan-desktop-pet\/releases(?:\/|$)/;
+
+//#endregion
 //#region src/shared/constants.ts
 const CANVAS_H = 360;
 const FEET_Y = 330;
@@ -1906,6 +1922,158 @@ function displayOfHotkey(e) {
 }
 
 //#endregion
+//#region src/shared/showcase.ts
+const SHOWCASE_IDLE = {
+	active: false,
+	paused: false,
+	items: [],
+	index: 0,
+	skipped: 0
+};
+const EVENT_GROUP_LABELS = {
+	workStatus: "工作状态",
+	whisper: "碎碎念",
+	balance: "余额档位"
+};
+const PREFERRED_EVENT_KEYS = [
+	"workStatus",
+	"whisper",
+	"balance"
+];
+function pushItem(out, seen, rawName, group) {
+	if (typeof rawName !== "string") return;
+	const name = rawName.trim();
+	if (!name || seen.has(name)) return;
+	seen.add(name);
+	out.push({
+		name,
+		group
+	});
+}
+function collectShowcaseAnimations(animations) {
+	if (!animations || typeof animations !== "object") return [];
+	const out = [];
+	const seen = new Set();
+	const pushPool = (pool, group) => {
+		if (!Array.isArray(pool)) return;
+		for (const entry of pool) pushItem(out, seen, entry, group);
+	};
+	pushPool(animations.idle, "待机");
+	pushPool(animations.turn, "转向");
+	pushPool(animations.drag, "拖拽");
+	pushPool(animations.clicks, "点击回应");
+	const moves = animations.moves;
+	if (moves && typeof moves === "object") {
+		if (Array.isArray(moves.roam)) {
+			for (const spec of moves.roam) if (spec && typeof spec === "object") pushItem(out, seen, spec.name, "漫游移动");
+		}
+		if (Array.isArray(moves.actions)) {
+			for (const spec of moves.actions) if (spec && typeof spec === "object") pushItem(out, seen, spec.name, "漫游移动");
+		}
+	}
+	if (Array.isArray(animations.categories)) for (const cat of animations.categories) {
+		if (!cat || typeof cat !== "object") continue;
+		const group = typeof cat.id === "string" && cat.id.trim() ? cat.id.trim() : "动作分类";
+		pushPool(cat.actions, group);
+	}
+	const events = animations.events;
+	if (events && typeof events === "object") {
+		const keys = [...PREFERRED_EVENT_KEYS.filter((k) => Object.prototype.hasOwnProperty.call(events, k)), ...Object.keys(events).filter((k) => !PREFERRED_EVENT_KEYS.includes(k))];
+		for (const key of keys) {
+			const pool = events[key];
+			if (!Array.isArray(pool)) continue;
+			const group = EVENT_GROUP_LABELS[key] ?? key;
+			for (const slot of pool) if (Array.isArray(slot)) for (const candidate of slot) pushItem(out, seen, candidate, group);
+			else pushItem(out, seen, slot, group);
+		}
+	}
+	if (Array.isArray(animations.sleep)) for (const rawSet of animations.sleep) {
+		const set = rawSet;
+		if (!set || typeof set !== "object") continue;
+		pushPool(set.start, "睡觉");
+		pushPool(set.loop, "睡觉");
+		pushPool(set.end, "睡觉");
+	}
+	pushPool(animations.baifan, "吃白饭");
+	return out;
+}
+function startShowcase(animations) {
+	const items = collectShowcaseAnimations(animations);
+	if (items.length === 0) return SHOWCASE_IDLE;
+	return {
+		active: true,
+		paused: false,
+		items,
+		index: 0,
+		skipped: 0
+	};
+}
+function currentShowcaseItem(state) {
+	if (!state.active || state.index < 0 || state.index >= state.items.length) return null;
+	return state.items[state.index] ?? null;
+}
+function advanceShowcase(state, opts) {
+	const skipped = state.skipped + (opts?.skipped === true ? 1 : 0);
+	if (!state.active || state.items.length === 0) return {
+		state: SHOWCASE_IDLE,
+		done: true,
+		total: 0,
+		skipped
+	};
+	const nextIndex = state.index + 1;
+	if (nextIndex >= state.items.length) return {
+		state: SHOWCASE_IDLE,
+		done: true,
+		total: state.items.length,
+		skipped
+	};
+	return {
+		state: {
+			active: true,
+			paused: false,
+			items: state.items,
+			index: nextIndex,
+			skipped
+		},
+		done: false,
+		total: state.items.length,
+		skipped
+	};
+}
+function stepShowcase(state, delta) {
+	if (!state.active || state.items.length === 0) return state;
+	const clamped = Math.max(0, Math.min(state.items.length - 1, state.index + delta));
+	return {
+		...state,
+		index: clamped,
+		paused: false
+	};
+}
+function toggleShowcasePause(state) {
+	if (!state.active) return state;
+	return {
+		...state,
+		paused: !state.paused
+	};
+}
+function stopShowcase() {
+	return SHOWCASE_IDLE;
+}
+function showcaseProgressPercent(state) {
+	if (!state.active || state.items.length === 0) return 0;
+	return Math.max(0, Math.min(100, Math.round((state.index + 1) / state.items.length * 100)));
+}
+function formatShowcaseHeader(state) {
+	const item = currentShowcaseItem(state);
+	if (!item) return "";
+	return `动作演示 ${state.index + 1}/${state.items.length} · ${item.group}${state.paused ? "（已暂停）" : ""}`;
+}
+function formatShowcaseDoneText(total, skipped = 0) {
+	if (skipped > 0) return `动作演示完啦（共 ${total} 支，跳过 ${skipped} 支异常素材）～`;
+	return `全部 ${total} 支动作演示完啦～`;
+}
+
+//#endregion
 //#region src/shared/menu/tree.ts
 /** 睡着时仍然放行的菜单动作：维护类、「叫醒它」本身，以及第三方菜单项。
 *  第三方要做什么由它自己决定——真去驱动宠物时会带占用锁调接口，宿主闸门在那一层再判
@@ -2054,6 +2222,20 @@ function buildMenuTree(animations) {
 		label: "动作",
 		children: groups
 	}];
+}
+function showcaseMenuLeaf(animations, active) {
+	const total = collectShowcaseAnimations(animations).length;
+	if (total === 0) return null;
+	if (active) return {
+		label: "停止动作演示",
+		action: "showcase-toggle",
+		hint: "进行中"
+	};
+	return {
+		label: "演示全部动作",
+		action: "showcase-toggle",
+		hint: total + " 支"
+	};
 }
 function isNoMirrorAnimation(categories, anim) {
 	return (categories ?? []).some((c) => c.noMirror === true && c.actions.includes(anim));
@@ -2543,12 +2725,75 @@ const HEAR_SAMPLE_RATE = 16e3;
 const MAX_RECORD_MS = 2e5;
 const SILENCE_PEAK = .002;
 const MIN_RECORD_MS = 300;
+const RECORD_AUTO_STOP_REASONS = ["silence", "no-speech"];
+const DEFAULT_VAD_SPEECH_THRESHOLD = .012;
+const DEFAULT_VAD_SILENCE_MS = 1200;
+const DEFAULT_VAD_NO_SPEECH_MS = 6e3;
 /** 等识别结果的上限（ms）：宿主自己 30s 超时，这里留点余量先等它回结构化失败。 */
 const HEAR_TIMEOUT_MS = 4e4;
 /** 每块采集的样本数：1024 样本 @16kHz = 64ms，松手后等待补齐尾音的时长也按它算。 */
 const BLOCK_SAMPLES = 1024;
 /** 松手后等最后一块音频落袋（ms）：比一块略长，避免把最后半句话砍掉。 */
 const TAIL_SETTLE_MS = 80;
+function floatPeakOf(samples) {
+	let peak = 0;
+	for (let i = 0; i < samples.length; i++) {
+		const s = samples[i];
+		const v = s < 0 ? -s : s;
+		if (v > peak) peak = v;
+	}
+	return peak;
+}
+function createVadTracker(opts = {}) {
+	const speechThreshold = typeof opts.speechThreshold === "number" && Number.isFinite(opts.speechThreshold) && opts.speechThreshold > 0 ? opts.speechThreshold : DEFAULT_VAD_SPEECH_THRESHOLD;
+	const silenceStopMs = typeof opts.silenceStopMs === "number" && Number.isFinite(opts.silenceStopMs) && opts.silenceStopMs > 0 ? opts.silenceStopMs : DEFAULT_VAD_SILENCE_MS;
+	const noSpeechTimeoutMs = typeof opts.noSpeechTimeoutMs === "number" && Number.isFinite(opts.noSpeechTimeoutMs) && opts.noSpeechTimeoutMs > 0 ? opts.noSpeechTimeoutMs : DEFAULT_VAD_NO_SPEECH_MS;
+	let speechStarted = false;
+	let stopped = false;
+	let totalMs = 0;
+	let consecutiveSilenceMs = 0;
+	return {
+		push(input, durationMs) {
+			if (stopped) return null;
+			const chunkMs = typeof durationMs === "number" && Number.isFinite(durationMs) && durationMs >= 0 ? durationMs : typeof input === "number" ? 0 : input.length / HEAR_SAMPLE_RATE * 1e3;
+			const peak = typeof input === "number" ? input : floatPeakOf(input);
+			totalMs += chunkMs;
+			if (peak > speechThreshold) {
+				if (!speechStarted) {
+					speechStarted = true;
+					opts.onSpeechStart?.();
+				}
+				consecutiveSilenceMs = 0;
+				return null;
+			}
+			if (speechStarted) {
+				consecutiveSilenceMs += chunkMs;
+				if (consecutiveSilenceMs >= silenceStopMs) {
+					stopped = true;
+					opts.onAutoStop?.("silence");
+					return "silence";
+				}
+				return null;
+			}
+			if (totalMs >= noSpeechTimeoutMs) {
+				stopped = true;
+				opts.onAutoStop?.("no-speech");
+				return "no-speech";
+			}
+			return null;
+		},
+		hasSpeech: () => speechStarted,
+		isStopped: () => stopped,
+		elapsedMs: () => totalMs,
+		silenceMs: () => consecutiveSilenceMs,
+		reset: () => {
+			speechStarted = false;
+			stopped = false;
+			totalMs = 0;
+			consecutiveSilenceMs = 0;
+		}
+	};
+}
 function canRecord() {
 	return typeof navigator !== "undefined" && typeof navigator.mediaDevices?.getUserMedia === "function";
 }
@@ -2638,22 +2883,25 @@ async function hearAudio(url, audio, signal) {
 		};
 	}
 }
-async function startRecording() {
+async function startRecording(opts) {
 	const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
 	const ctx = new AudioContext({ sampleRate: HEAR_SAMPLE_RATE });
 	const source = ctx.createMediaStreamSource(stream);
 	const processor = ctx.createScriptProcessor(BLOCK_SAMPLES, 1, 1);
 	const chunks = [];
 	const maxSamples = Math.floor(MAX_RECORD_MS / 1e3 * HEAR_SAMPLE_RATE);
+	const hasVad = opts !== void 0 && (opts.onAutoStop !== void 0 || opts.onSpeechStart !== void 0 || opts.silenceStopMs !== void 0 || opts.noSpeechTimeoutMs !== void 0 || opts.speechThreshold !== void 0);
+	const vad = hasVad ? createVadTracker(opts) : null;
 	let frames = 0;
 	let closed = false;
 	processor.onaudioprocess = (event) => {
-		if (frames >= maxSamples) return;
+		if (closed || frames >= maxSamples) return;
 		const samples = event.inputBuffer.getChannelData(0);
 		const room = maxSamples - frames;
 		const take = samples.length > room ? samples.subarray(0, room) : samples;
 		chunks.push(new Float32Array(take));
 		frames += take.length;
+		if (vad && !vad.isStopped()) vad.push(take, take.length / HEAR_SAMPLE_RATE * 1e3);
 	};
 	source.connect(processor);
 	processor.connect(ctx.destination);
@@ -2779,6 +3027,8 @@ function createHearControl(opts) {
 			}
 			hint.hide();
 			insertText(text);
+			opts.onDone?.(text);
+			if (typeof CustomEvent === "function") input.dispatchEvent(new CustomEvent("dsh-pet-hear-done", { detail: { text } }));
 		} catch (e) {
 			hint.flash("录音出错：" + (e instanceof Error ? e.message : String(e)));
 		} finally {
@@ -3236,6 +3486,20 @@ function bindDismiss(root, isClosed, onDismiss) {
 		document.removeEventListener("keydown", onKeyDown, true);
 	};
 }
+/** 弹窗内语音识别完成后是否自动发送（缺省跟随配置：默认 true）。 */
+let defaultVoiceAutoSend;
+let autoSendConfigPromise = null;
+function setChatVoiceAutoSend(enabled) {
+	defaultVoiceAutoSend = enabled !== false;
+}
+function resolveVoiceAutoSend(baseUrl) {
+	if (defaultVoiceAutoSend !== void 0 || autoSendConfigPromise !== null || typeof fetch !== "function") return;
+	const configUrl = baseUrl.replace(/\/chat$/, "") + "/config";
+	autoSendConfigPromise = fetch(configUrl, { cache: "no-store" }).then((res) => res.ok ? res.json() : null).then((body) => {
+		const raw = body?.main?.voiceAutoSend;
+		if (typeof raw === "boolean") defaultVoiceAutoSend = raw;
+	}).catch(() => void 0);
+}
 /** 回车发送：成功后回调、失败把原因写进 err 行，不伪造回复。 */
 function bindSend(binding) {
 	let sending = false;
@@ -3273,6 +3537,7 @@ function bindSend(binding) {
 		e.preventDefault();
 		if (action === "send") doSend();
 	});
+	return doSend;
 }
 /**
 * 由对话地址推导识别地址：两端传进来的都是 `.../chat`，去掉尾段换成 `/voice/hear`。
@@ -3307,17 +3572,19 @@ function mountChatDialog(opts) {
 	};
 	let closed = false;
 	let unbindDismiss = () => {};
+	let unbindAutoSend = () => {};
 	const close = () => {
 		if (closed) return;
 		closed = true;
 		unbindDismiss();
+		unbindAutoSend();
 		dom.dispose();
 		dom.clearAttach();
 		root.remove();
 		if (onClose) onClose();
 	};
 	unbindDismiss = bindDismiss(root, () => closed, close);
-	bindSend({
+	const triggerSend = bindSend({
 		input,
 		err,
 		url: withPet,
@@ -3330,6 +3597,16 @@ function mountChatDialog(opts) {
 		isEncoding: () => dom.isEncoding(),
 		notify: (text) => dom.flash(text)
 	});
+	if (opts.voiceAutoSend === void 0 && defaultVoiceAutoSend === void 0) resolveVoiceAutoSend(baseUrl);
+	const shouldAutoSend = () => opts.voiceAutoSend !== void 0 ? opts.voiceAutoSend === true : defaultVoiceAutoSend !== false;
+	const onHearDone = () => {
+		if (closed || !shouldAutoSend()) return;
+		Promise.resolve().then(() => {
+			if (!closed && input.value.trim() !== "") triggerSend();
+		});
+	};
+	input.addEventListener("dsh-pet-hear-done", onHearDone);
+	unbindAutoSend = () => input.removeEventListener("dsh-pet-hear-done", onHearDone);
 	dom.resizeInput();
 	place();
 	if (opts.initialImage) dom.setImageFile(opts.initialImage);
@@ -5983,6 +6260,19 @@ exports.ACCEL_GAIN_MAX = ACCEL_GAIN_MAX
 exports.ACCEL_REF = ACCEL_REF
 exports.ALLOWED_UPDATE_INTERVAL_HOURS = ALLOWED_UPDATE_INTERVAL_HOURS
 exports.ANIMATION_EXT = ANIMATION_EXT
+exports.BRAND_APP_ID = BRAND_APP_ID
+exports.BRAND_AUMID_APP = BRAND_AUMID_APP
+exports.BRAND_AUMID_HELPER = BRAND_AUMID_HELPER
+exports.BRAND_DATA_DIR_NAME = BRAND_DATA_DIR_NAME
+exports.BRAND_DESKTOP_APP_NAME = BRAND_DESKTOP_APP_NAME
+exports.BRAND_DISPLAY_NAME = BRAND_DISPLAY_NAME
+exports.BRAND_EN_NAME = BRAND_EN_NAME
+exports.BRAND_GITHUB_OWNER = BRAND_GITHUB_OWNER
+exports.BRAND_GITHUB_REPO = BRAND_GITHUB_REPO
+exports.BRAND_PACKAGE_NAME = BRAND_PACKAGE_NAME
+exports.BRAND_PET_NAME = BRAND_PET_NAME
+exports.BRAND_PRODUCT_NAME = BRAND_PRODUCT_NAME
+exports.BRAND_RELEASES_URL_RE = BRAND_RELEASES_URL_RE
 exports.BUBBLE_FONT_BASE_PX = BUBBLE_FONT_BASE_PX
 exports.BUBBLE_HOLD_IDLE = BUBBLE_HOLD_IDLE
 exports.BUBBLE_HOLD_MAX_MS = BUBBLE_HOLD_MAX_MS
@@ -6004,6 +6294,9 @@ exports.DEFAULT_ROLLING_LABEL = DEFAULT_ROLLING_LABEL
 exports.DEFAULT_THROW_POWER = DEFAULT_THROW_POWER
 exports.DEFAULT_UPDATE_CHECK_INTERVAL_HOURS = DEFAULT_UPDATE_CHECK_INTERVAL_HOURS
 exports.DEFAULT_UPDATE_STARTUP_DELAY_MS = DEFAULT_UPDATE_STARTUP_DELAY_MS
+exports.DEFAULT_VAD_NO_SPEECH_MS = DEFAULT_VAD_NO_SPEECH_MS
+exports.DEFAULT_VAD_SILENCE_MS = DEFAULT_VAD_SILENCE_MS
+exports.DEFAULT_VAD_SPEECH_THRESHOLD = DEFAULT_VAD_SPEECH_THRESHOLD
 exports.DISPLAY_HOTKEY_HINTS = DISPLAY_HOTKEY_HINTS
 exports.DISPLAY_ORDER = DISPLAY_ORDER
 exports.DRAG_THRESHOLD = DRAG_THRESHOLD
@@ -6015,8 +6308,10 @@ exports.FONT_SIZE_MIN = FONT_SIZE_MIN
 exports.GRAVITY = GRAVITY
 exports.GROUND_FRICTION = GROUND_FRICTION
 exports.HANDLERS = HANDLERS
+exports.HEAR_SAMPLE_RATE = HEAR_SAMPLE_RATE
 exports.HIT_BOX = HIT_BOX
 exports.MAX_BODY = MAX_BODY
+exports.MAX_RECORD_MS = MAX_RECORD_MS
 exports.MAX_STEP_DT = MAX_STEP_DT
 exports.MAX_THROW_SPEED = MAX_THROW_SPEED
 exports.MEME_BUBBLE_CLASS = MEME_BUBBLE_CLASS
@@ -6024,6 +6319,7 @@ exports.MEME_BUBBLE_CSS = MEME_BUBBLE_CSS
 exports.MEME_IMG_CLASS = MEME_IMG_CLASS
 exports.MENU_CSS = MENU_CSS
 exports.MIN_REACHABLE_PX = MIN_REACHABLE_PX
+exports.MIN_RECORD_MS = MIN_RECORD_MS
 exports.MIN_SPAN_MS = MIN_SPAN_MS
 exports.MORE_MENU_LABEL = MORE_MENU_LABEL
 exports.NOTIFY_ICONS = NOTIFY_ICONS
@@ -6035,6 +6331,7 @@ exports.PET_REF_WIDTH = PET_REF_WIDTH
 exports.PLAYBACK_WAIT_MAX_MS = PLAYBACK_WAIT_MAX_MS
 exports.QUOTA_CRIT_PERCENT = QUOTA_CRIT_PERCENT
 exports.QUOTA_WARN_PERCENT = QUOTA_WARN_PERCENT
+exports.RECORD_AUTO_STOP_REASONS = RECORD_AUTO_STOP_REASONS
 exports.RELEASE_STALE_MS = RELEASE_STALE_MS
 exports.RELEASE_WINDOW_MS = RELEASE_WINDOW_MS
 exports.RESTITUTION = RESTITUTION
@@ -6052,6 +6349,8 @@ exports.SCORE_MIN_SPEED = SCORE_MIN_SPEED
 exports.SCORE_POPUP_CSS = SCORE_POPUP_CSS
 exports.SCORE_POPUP_DURATION_MS = SCORE_POPUP_DURATION_MS
 exports.SEG_MIN_DT_MS = SEG_MIN_DT_MS
+exports.SHOWCASE_IDLE = SHOWCASE_IDLE
+exports.SILENCE_PEAK = SILENCE_PEAK
 exports.SLEEP_HOTKEY_HINT = SLEEP_HOTKEY_HINT
 exports.SLINGSHOT_DOUBLE_MS = SLINGSHOT_DOUBLE_MS
 exports.SLINGSHOT_REF_RATIO = SLINGSHOT_REF_RATIO
@@ -6076,6 +6375,7 @@ exports.WINDOW_LABELS = WINDOW_LABELS
 exports.WORK_STATUS_INDEX = WORK_STATUS_INDEX
 exports.WORK_STATUS_STATES = WORK_STATUS_STATES
 exports.addTodo = addTodo
+exports.advanceShowcase = advanceShowcase
 exports.anchorPixel = anchorPixel
 exports.balanceBubbleView = balanceBubbleView
 exports.balanceDetailView = balanceDetailView
@@ -6090,15 +6390,19 @@ exports.bubbleTopMarginPx = bubbleTopMarginPx
 exports.buildMemeBranch = buildMemeBranch
 exports.buildMenuTree = buildMenuTree
 exports.buildMoreBranch = buildMoreBranch
+exports.canRecord = canRecord
 exports.clampPointInRect = clampPointInRect
 exports.clampPointToRegion = clampPointToRegion
 exports.clickScore = clickScore
+exports.collectShowcaseAnimations = collectShowcaseAnimations
 exports.collidePet = collidePet
 exports.createHearHold = createHearHold
 exports.createMemeImage = createMemeImage
 exports.createMemeImageFromUrl = createMemeImageFromUrl
 exports.createTodoPanel = createTodoPanel
 exports.createUpdateScheduler = createUpdateScheduler
+exports.createVadTracker = createVadTracker
+exports.currentShowcaseItem = currentShowcaseItem
 exports.customClickable = customClickable
 exports.customViews = customViews
 exports.decideBalanceNotice = decideBalanceNotice
@@ -6107,6 +6411,7 @@ exports.displayOfHotkey = displayOfHotkey
 exports.distToRectSq = distToRectSq
 exports.dragHasFiles = dragHasFiles
 exports.dueLabel = dueLabel
+exports.encodeWave = encodeWave
 exports.envBubbleView = envBubbleView
 exports.envIconShapes = envIconShapes
 exports.estimateReleaseVelocity = estimateReleaseVelocity
@@ -6116,11 +6421,15 @@ exports.firstImageFromClipboard = firstImageFromClipboard
 exports.fitWindowInArea = fitWindowInArea
 exports.flattenConfigPets = flattenConfigPets
 exports.flattenCounters = flattenCounters
+exports.floatToPcm16 = floatToPcm16
 exports.fontStackOf = fontStackOf
 exports.formatDateTimeLocal = formatDateTimeLocal
+exports.formatShowcaseDoneText = formatShowcaseDoneText
+exports.formatShowcaseHeader = formatShowcaseHeader
 exports.frameToToast = frameToToast
 exports.getVoiceState = getVoiceState
 exports.groupMemes = groupMemes
+exports.hearAudio = hearAudio
 exports.indexAtPoint = indexAtPoint
 exports.injectMemeBubbleCss = injectMemeBubbleCss
 exports.isCaptureHotkey = isCaptureHotkey
@@ -6154,6 +6463,7 @@ exports.parseDateTimeLocal = parseDateTimeLocal
 exports.parseTodoItem = parseTodoItem
 exports.parseTodoList = parseTodoList
 exports.patchTodo = patchTodo
+exports.peakOf = peakOf
 exports.pick = pick
 exports.pickCategoryAction = pickCategoryAction
 exports.pickRoamAnimation = pickRoamAnimation
@@ -6209,10 +6519,13 @@ exports.rollKind = rollKind
 exports.routePathOf = routePathOf
 exports.screenOfBox = screenOfBox
 exports.sendChat = sendChat
+exports.setChatVoiceAutoSend = setChatVoiceAutoSend
 exports.setSurface = setSurface
 exports.setVoiceBase = setVoiceBase
 exports.setVoiceConfig = setVoiceConfig
 exports.setVoiceNotifyEnabled = setVoiceNotifyEnabled
+exports.showcaseMenuLeaf = showcaseMenuLeaf
+exports.showcaseProgressPercent = showcaseProgressPercent
 exports.slingshotPower = slingshotPower
 exports.slingshotRefDist = slingshotRefDist
 exports.slingshotVelocity = slingshotVelocity
@@ -6225,6 +6538,10 @@ exports.speakNotice = speakNotice
 exports.speakText = speakText
 exports.springStep = springStep
 exports.squashScale = squashScale
+exports.startRecording = startRecording
+exports.startShowcase = startShowcase
+exports.stepShowcase = stepShowcase
+exports.stopShowcase = stopShowcase
 exports.subscribeVoiceState = subscribeVoiceState
 exports.subscribeVoiceUtterance = subscribeVoiceUtterance
 exports.takeChanged = takeChanged
@@ -6236,9 +6553,11 @@ exports.throwStepRegion = throwStepRegion
 exports.throwSubsteps = throwSubsteps
 exports.throwVelocity = throwVelocity
 exports.toBalanceState = toBalanceState
+exports.toBase64 = toBase64
 exports.toWorkStatus = toWorkStatus
 exports.todoPanelTopMarginPx = todoPanelTopMarginPx
 exports.todoUrgency = todoUrgency
+exports.toggleShowcasePause = toggleShowcasePause
 exports.tooltipPlacement = tooltipPlacement
 exports.translateRects = translateRects
 exports.trimTrail = trimTrail

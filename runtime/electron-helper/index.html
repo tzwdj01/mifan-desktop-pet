@@ -291,6 +291,33 @@
       .pet-bub-btn.is-primary:hover {
         background: #d97706;
       }
+      .pet-bub-btn:disabled {
+        opacity: 0.42;
+        cursor: default;
+        pointer-events: none;
+      }
+      .pet-bubble.is-showcase {
+        min-width: calc(var(--f) * 9.5);
+        max-width: min(calc(var(--f) * 14.5), 100%);
+      }
+      .pet-showcase-name {
+        font-weight: 700;
+        color: #1f1f1f;
+      }
+      .pet-showcase-bar {
+        height: calc(var(--f) * 0.28);
+        border-radius: 999px;
+        background: rgba(43, 43, 43, 0.12);
+        overflow: hidden;
+        margin-top: calc(var(--f) * 0.3);
+      }
+      .pet-showcase-fill {
+        display: block;
+        height: 100%;
+        border-radius: inherit;
+        background: #f59e0b;
+        transition: width 0.2s ease;
+      }
       /* 收起态宽度上限 10.989em 排不下四列，展开态单独给一档更宽的：21em（60% 字号下 ≈265px）。
          整体缩到收起字号的 60%：--f 是盒内所有尺寸的锚点（字号/内边距/圆角/进度条高度全跟着它缩） */
       .pet-bubble.is-expanded {
@@ -467,9 +494,11 @@
     <script src="./sprite/playback.js"></script>
     <script src="./sprite/motion.js"></script>
     <script src="./sprite/roam.js"></script>
+    <script src="./sprite/showcase.js"></script>
     <script src="./sprite/input.js"></script>
     <script src="./sprite/bubble.js"></script>
     <script src="./sprite/menu.js"></script>
+    <script src="./sprite/voice-hotkey.js"></script>
     <script src="./events.js"></script>
     <script src="./renderer.js"></script>
   </body>

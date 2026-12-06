@@ -13,6 +13,8 @@ import { rejectRequest } from './request-security.ts';
 export const MAX_REQUEST_BYTES = 1024 * 1024;
 /** 设置提交的字节上限，比普通请求更紧。 */
 export const MAX_SETTINGS_BYTES = 16 * 1024;
+/** 音色克隆参考音频上传请求的字节上限（对应 5 MiB 原始音频的 base64 JSON 封包及余量）。 */
+export const MAX_TTS_SAMPLE_REQUEST_BYTES = 8 * 1024 * 1024;
 /** 单次读取的默认时限。 */
 export const BODY_TIMEOUT_MS = 5000;
 

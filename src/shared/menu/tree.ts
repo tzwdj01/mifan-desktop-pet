@@ -7,6 +7,7 @@
  */
 import { DISPLAY_HOTKEY_HINTS, DISPLAY_ORDER } from '../display-hotkey.ts';
 import { ROAM_MODES } from '../roam.ts';
+import { collectShowcaseAnimations } from '../showcase.ts';
 import { type Animations, type Category, type PetDisplay, type RoamConfig, type RoamMode } from '../types.ts';
 import type { MenuBranch, MenuLeaf, MenuMoreItem, MenuNode } from './types.ts';
 
@@ -169,6 +170,16 @@ export function buildMenuTree(animations: Animations): MenuNode[] {
   }
   if (!groups.length) return [];
   return [{ label: '动作', children: groups }];
+}
+
+/** 右键「全动作演示」开关项：空闲时展示「演示全部动作（N 支）」，演示中切为「停止动作演示」。 */
+export function showcaseMenuLeaf(animations: Animations, active: boolean): MenuLeaf | null {
+  const total = collectShowcaseAnimations(animations).length;
+  if (total === 0) return null;
+  if (active) {
+    return { label: '停止动作演示', action: 'showcase-toggle', hint: '进行中' };
+  }
+  return { label: '演示全部动作', action: 'showcase-toggle', hint: total + ' 支' };
 }
 
 /** 该动画是否属于 noMirror 分类（文字类）：朝右镜像时点播前强制朝左，避免文字镜像。 */

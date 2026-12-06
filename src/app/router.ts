@@ -13,7 +13,12 @@ import type { AddressInfo } from 'node:net';
 import type { HotUpdateManager } from '../host/hot-update/manager.ts';
 import type { UpdateChecker } from '../host/update-check.ts';
 import type { RegisteredRoute } from '../standalone/context.ts';
-import { boundedRequest, MAX_REQUEST_BYTES, MAX_SETTINGS_BYTES } from '../standalone/request-body.ts';
+import {
+  boundedRequest,
+  MAX_REQUEST_BYTES,
+  MAX_SETTINGS_BYTES,
+  MAX_TTS_SAMPLE_REQUEST_BYTES,
+} from '../standalone/request-body.ts';
 import { rejectRequest, type RequestSecurity } from '../standalone/request-security.ts';
 import {
   balanceHandler,
@@ -27,6 +32,8 @@ import {
   settingsHandler,
   testAsrHandler,
   testHandler,
+  testTtsHandler,
+  ttsSampleHandler,
   type StandaloneServerOptions,
 } from '../standalone/server.ts';
 import { sendIcon } from '../standalone/server/respond.ts';
@@ -74,6 +81,8 @@ export function startRouter(
   const chatPanelScript = deps.chatPanelScript ?? readChatPanelScript;
   const tester = testHandler(deps.ai);
   const asrTester = testAsrHandler(deps.ai);
+  const ttsTester = testTtsHandler(deps.ai);
+  const ttsSample = ttsSampleHandler(deps.ai);
   const models = modelsHandler(deps.ai);
   const balance = balanceHandler(deps.ai);
   const checker = resolveUpdateChecker({
@@ -98,6 +107,8 @@ export function startRouter(
     '/standalone-ai/settings': settings,
     '/standalone-ai/test': tester,
     '/standalone-ai/test-asr': asrTester,
+    '/standalone-ai/test-tts': ttsTester,
+    '/standalone-ai/tts-sample': ttsSample,
     '/standalone-ai/models': models,
     '/standalone-ai/balance': balance,
     '/standalone-ai/check-update': checkUpdate,
@@ -198,7 +209,12 @@ export function startRouter(
     const bodyMethod = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method);
     void (async () => {
       if (hasBody || bodyMethod) {
-        const limit = url.pathname === '/standalone-ai/settings' ? MAX_SETTINGS_BYTES : MAX_REQUEST_BYTES;
+        const limit =
+          url.pathname === '/standalone-ai/settings'
+            ? MAX_SETTINGS_BYTES
+            : url.pathname === '/standalone-ai/tts-sample'
+              ? MAX_TTS_SAMPLE_REQUEST_BYTES
+              : MAX_REQUEST_BYTES;
         const bounded = await boundedRequest(req, res, limit);
         if (bounded) await dispatch(bounded);
       } else await dispatch(req);

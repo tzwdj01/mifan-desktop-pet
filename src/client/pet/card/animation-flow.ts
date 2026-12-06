@@ -80,6 +80,7 @@ export function createAnimationFlow(rt: AnimationFlowRuntime) {
       if (hub.ownAnim.isFrozen()) return false;
       // 睡觉期间不恢复档位动画：工作状态照旧在跑，但睡着就是不看不听。
       if (sleeping()) return false;
+      if (hub.showcaseActive?.() === true) return false;
       const ws = workStatusRef.current;
       if (!ws || !ws.state || ws.state === 'success' || ws.state === 'error') return false;
       const pool = hub.anims().events?.workStatus;
@@ -102,6 +103,7 @@ export function createAnimationFlow(rt: AnimationFlowRuntime) {
       if (hub.ownAnim.isFrozen()) return;
       // 睡觉：随机链彻底停住（不掷骰、不转向、不走位），醒来由 applySleep 的 end 段收尾
       if (sleeping()) return;
+      if (hub.showcaseActive?.() === true) return;
       const roll = Math.random();
       // 宠物固定时，掷骰把「转向/移动」权重按 0 算；菜单点播与显式点播不走这里。
       const kind = rollKind(roll, hub.cfg().animationWeights, { fixed: hub.cfg().fixedEnabled });
@@ -138,6 +140,7 @@ export function createAnimationFlow(rt: AnimationFlowRuntime) {
       // 睡觉的三段推进与「起来播完回随机链」都在状态机里：它说这次 ended 归它管就直接返回。
       if (sleep().consumeEnded()) return;
       if (cue.kind === 'ignore') return;
+      if (hub.consumeShowcaseEnded?.() === true) return;
       if (cue.kind === 'work-rotate') {
         card.actions.setOnce(true); // 保持 once=true，下一段播完再轮换。
         card.actions.setAnim(cue.anim);
@@ -181,8 +184,8 @@ export function createAnimationFlow(rt: AnimationFlowRuntime) {
     const speak = (text: string, image?: string, url?: string, duration?: number, anim?: boolean): void => {
       const card = hub.card;
       let name: string | null = null;
-      // 睡着时只弹气泡、不换动画：梦话与命令气泡都要显示，但睡姿不能被打断
-      if (anim !== false && !sleeping()) {
+      // 睡着时只弹气泡、不换动画：梦话与命令气泡都要显示，但睡姿不能被打断；全动作演示中同理让路。
+      if (anim !== false && !sleeping() && hub.showcaseActive?.() !== true) {
         const pool = hub.anims().events?.whisper;
         if (!pool || pool.length === 0) {
           console.error('[dsh-pet] 配置缺少 animations.events.whisper，无法播放碎碎念动画');

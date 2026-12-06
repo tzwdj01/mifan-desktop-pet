@@ -114,6 +114,8 @@ export function saveUserConfig(
   // 校验直接复用读取侧的 topFieldValid，读写同一份规则。
   const ve = o.voiceEnabled;
   if (ve !== undefined && typeof ve !== 'boolean') return null;
+  const vmwe = o.voiceManualWhisperEnabled;
+  if (vmwe !== undefined && typeof vmwe !== 'boolean') return null;
   const vn = o.voiceName;
   if (vn !== undefined && !topFieldValid('voiceName', vn)) return null;
   // 识别实现（全局）：只验形态，存在性由 hear 解析时判——配置校验拿不到运行时注册表
@@ -138,6 +140,18 @@ export function saveUserConfig(
   if (vte !== undefined && !topFieldValid('voiceTodoEnabled', vte)) return null;
   const vne = o.voiceNotifyEnabled;
   if (vne !== undefined && !topFieldValid('voiceNotifyEnabled', vne)) return null;
+  const awe = o.antigravityWatchEnabled;
+  if (awe !== undefined && !topFieldValid('antigravityWatchEnabled', awe)) return null;
+  const vhe = o.voiceHotkeyEnabled;
+  if (vhe !== undefined && !topFieldValid('voiceHotkeyEnabled', vhe)) return null;
+  const vh = o.voiceHotkey;
+  if (vh !== undefined && !topFieldValid('voiceHotkey', vh)) return null;
+  const vhm = o.voiceHotkeyMode;
+  if (vhm !== undefined && !topFieldValid('voiceHotkeyMode', vhm)) return null;
+  const vsm = o.voiceSilenceMs;
+  if (vsm !== undefined && !topFieldValid('voiceSilenceMs', vsm)) return null;
+  const vas = o.voiceAutoSend;
+  if (vas !== undefined && !topFieldValid('voiceAutoSend', vas)) return null;
   // 系统托盘开关（全局，仅桌面模式）：与上面几个全局布尔同语义——传了必须是布尔，没传走透传保留。
   const te = o.trayEnabled;
   if (te !== undefined && typeof te !== 'boolean') return null;
@@ -227,11 +241,18 @@ export function saveUserConfig(
   if (cts !== undefined) outConfig.confineToScreen = cts;
   if (rm !== undefined) outConfig.roam = cleanRoam(rm as Record<string, unknown>);
   if (ve !== undefined) outConfig.voiceEnabled = ve;
+  if (vmwe !== undefined) outConfig.voiceManualWhisperEnabled = vmwe;
   if (vn !== undefined) outConfig.voiceName = vn;
   if (vv !== undefined) outConfig.voiceVolume = vv;
   if (vwe !== undefined) outConfig.voiceWhisperEnabled = vwe;
   if (vte !== undefined) outConfig.voiceTodoEnabled = vte;
   if (vne !== undefined) outConfig.voiceNotifyEnabled = vne;
+  if (awe !== undefined) outConfig.antigravityWatchEnabled = awe;
+  if (vhe !== undefined) outConfig.voiceHotkeyEnabled = vhe;
+  if (vh !== undefined) outConfig.voiceHotkey = String(vh).trim();
+  if (vhm !== undefined) outConfig.voiceHotkeyMode = vhm;
+  if (vsm !== undefined) outConfig.voiceSilenceMs = vsm;
+  if (vas !== undefined) outConfig.voiceAutoSend = vas;
   if (sp !== undefined) outConfig.speechProvider = sp;
   if (mem !== undefined) outConfig.memory = cleanMemory(mem as Record<string, unknown>);
   if (ec !== undefined) outConfig.environmentCity = String(ec).trim();
@@ -264,11 +285,18 @@ export function saveUserConfig(
   if (cts !== undefined) bodyOwned.add('confineToScreen');
   if (rm !== undefined) bodyOwned.add('roam');
   if (ve !== undefined) bodyOwned.add('voiceEnabled');
+  if (vmwe !== undefined) bodyOwned.add('voiceManualWhisperEnabled');
   if (vn !== undefined) bodyOwned.add('voiceName');
   if (vv !== undefined) bodyOwned.add('voiceVolume');
   if (vwe !== undefined) bodyOwned.add('voiceWhisperEnabled');
   if (vte !== undefined) bodyOwned.add('voiceTodoEnabled');
   if (vne !== undefined) bodyOwned.add('voiceNotifyEnabled');
+  if (awe !== undefined) bodyOwned.add('antigravityWatchEnabled');
+  if (vhe !== undefined) bodyOwned.add('voiceHotkeyEnabled');
+  if (vh !== undefined) bodyOwned.add('voiceHotkey');
+  if (vhm !== undefined) bodyOwned.add('voiceHotkeyMode');
+  if (vsm !== undefined) bodyOwned.add('voiceSilenceMs');
+  if (vas !== undefined) bodyOwned.add('voiceAutoSend');
   if (sp !== undefined) bodyOwned.add('speechProvider');
   if (mem !== undefined) bodyOwned.add('memory');
   if (ec !== undefined) bodyOwned.add('environmentCity');

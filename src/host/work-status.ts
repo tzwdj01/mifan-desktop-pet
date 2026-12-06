@@ -251,10 +251,10 @@ export class WorkStatusStore {
   }
 }
 
-/** 工作状态最近事件来源：内置日志监听 或 外部 Hook 推送。 */
-export type WorkStatusEventSource = 'watcher' | 'hook';
+/** 工作状态最近事件来源：内置 Codex/Antigravity 日志监听 或 外部 Hook 推送。 */
+export type WorkStatusEventSource = 'watcher' | 'antigravity-watcher' | 'hook';
 
-/** 被监听的 Codex 会话目录状态。 */
+/** 被监听的 AI 会话目录状态。 */
 export interface CodexWatchRootStatus {
   path: string;
   exists: boolean;
@@ -265,6 +265,9 @@ export interface WorkStatusMetaSnapshot {
   codexWatchEnabled: boolean;
   watchedRoots: CodexWatchRootStatus[];
   trackedFiles: number;
+  antigravityWatchEnabled?: boolean;
+  antigravityWatchedRoots?: CodexWatchRootStatus[];
+  antigravityTrackedFiles?: number;
   lastEventAt: string | null;
   lastEventSource: WorkStatusEventSource | null;
   currentState: HostWorkStatusState | null;

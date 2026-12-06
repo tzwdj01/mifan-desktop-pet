@@ -82,6 +82,16 @@ test('createUpdateChecker 拦截非预期跳转域名并吞掉网络异常', asy
   assert.equal(failed.releaseUrl, RELEASES_PAGE_URL);
   assert.match(failed.message ?? '', /限流/);
 
+  const notFoundChecker = createUpdateChecker({
+    currentVersion: '1.0.0',
+    fetchImpl: async () => new Response('Not Found', { status: 404 }),
+  });
+  const notFound = await notFoundChecker.check();
+  assert.equal(notFound.ok, false);
+  assert.equal(notFound.hasUpdate, false);
+  assert.equal(notFound.releaseUrl, RELEASES_PAGE_URL);
+  assert.match(notFound.message ?? '', /暂未发布/);
+
   const offlineChecker = createUpdateChecker({
     currentVersion: '1.0.0',
     fetchImpl: async () => {

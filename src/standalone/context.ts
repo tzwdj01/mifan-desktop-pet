@@ -8,6 +8,7 @@
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
+import type { PetImageSink } from '../host/image-attachment.ts';
 import { createLlmFacade, createOfflineLlm, type StandaloneModelService } from './llm-facade.ts';
 
 /** 独立模式下余额路由报出的未登记服务商 id。 */
@@ -41,6 +42,8 @@ export interface StandaloneContextOptions {
   routes?: RegisteredRoute[];
   /** 可选的 AI 服务，缺失时模型能力明确不可用。 */
   ai?: StandaloneModelService;
+  /** 可选的本地图片附件存储（供多模态识图路由与流式发送共用）。 */
+  attachments?: PetImageSink;
   /** 给地址附加访问凭据的包装。 */
   authenticatedUrl?: (baseUrl: string) => string;
   /**
@@ -163,9 +166,11 @@ export function createStandaloneContext(options: StandaloneContextOptions): Stan
             // 语音专用密钥单独存：对话密钥属于用户选的任意服务商，不一定能用来调 DeepSeek 语音。
             deepseekKey: () => ai.deepseekKey(),
             asrConfig: () => ai.asrConfig?.(),
+            ttsConfig: () => ai.ttsConfig?.(),
           },
         }
       : {}),
+    ...(options.attachments ? { attachments: options.attachments } : {}),
     // 托盘退出的能力开关：宿主路由只看这个字段在不在，停机实现由 cli.ts 提供。
     ...(options.shutdown ? { shutdownApp: options.shutdown } : {}),
     commands: { register: (): (() => void) => () => {} },

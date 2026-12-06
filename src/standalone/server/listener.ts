@@ -11,7 +11,12 @@ import { timingSafeEqual } from 'node:crypto';
 import { settingsPage, settingsScript, settingsStyle } from '../settings-page.ts';
 import { readChatPanelScript } from '../chat-panel-asset.ts';
 import { readSettingsIcon } from '../icon.ts';
-import { MAX_REQUEST_BYTES, MAX_SETTINGS_BYTES, boundedRequest } from '../request-body.ts';
+import {
+  MAX_REQUEST_BYTES,
+  MAX_SETTINGS_BYTES,
+  MAX_TTS_SAMPLE_REQUEST_BYTES,
+  boundedRequest,
+} from '../request-body.ts';
 import { type StandaloneLogger } from '../context.ts';
 import { DEFAULT_STANDALONE_PORT, PORT_SCAN_LIMIT } from './options.ts';
 import type { StandaloneServer, StandaloneServerOptions } from './options.ts';
@@ -24,6 +29,8 @@ import {
   settingsHandler,
   testAsrHandler,
   testHandler,
+  testTtsHandler,
+  ttsSampleHandler,
 } from './handlers.ts';
 import { fail, matches, sendAsset, sendIcon, sendJson } from './respond.ts';
 
@@ -35,6 +42,8 @@ function dispatch(
   const settings = settingsHandler(options.ai);
   const tester = testHandler(options.ai);
   const asrTester = testAsrHandler(options.ai);
+  const ttsTester = testTtsHandler(options.ai);
+  const ttsSample = ttsSampleHandler(options.ai);
   const models = modelsHandler(options.ai);
   const balance = balanceHandler(options.ai);
   const checker = resolveUpdateChecker({
@@ -131,6 +140,14 @@ function dispatch(
       void asrTester(req, res).catch((error: unknown) => fail(res, error, options.logger));
       return;
     }
+    if (pathname === '/standalone-ai/test-tts') {
+      void ttsTester(req, res).catch((error: unknown) => fail(res, error, options.logger));
+      return;
+    }
+    if (pathname === '/standalone-ai/tts-sample') {
+      void ttsSample(req, res).catch((error: unknown) => fail(res, error, options.logger));
+      return;
+    }
     if (pathname === '/standalone-ai/models') {
       void models(req, res).catch((error: unknown) => fail(res, error, options.logger));
       return;
@@ -191,7 +208,12 @@ export function createRequestListener(
     const bodyMethod = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method ?? '');
     // 有正文或写方法都要先走有界读取，避免插件自己无限读。
     if ((hasBody || bodyMethod) && typeof req.on === 'function') {
-      const limit = pathname === '/standalone-ai/settings' ? MAX_SETTINGS_BYTES : MAX_REQUEST_BYTES;
+      const limit =
+        pathname === '/standalone-ai/settings'
+          ? MAX_SETTINGS_BYTES
+          : pathname === '/standalone-ai/tts-sample'
+            ? MAX_TTS_SAMPLE_REQUEST_BYTES
+            : MAX_REQUEST_BYTES;
       void boundedRequest(req, res, limit, options.bodyTimeoutMs)
         .then((bounded) => {
           if (bounded) route(bounded, res, pathname);

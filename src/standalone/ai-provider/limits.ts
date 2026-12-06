@@ -19,8 +19,23 @@ export const MAX_OUTPUT_CHARS = 16_384;
 /** 单次响应的流事件上限。 */
 export const MAX_EVENTS = 4096;
 
+/** 单次请求最多附带的图片张数。 */
+export const MAX_IMAGES_PER_REQUEST = 4;
+
 /** 文本块契约。 */
 export const textBlock = z.object({ type: z.literal('text'), text: z.string().max(MAX_INPUT_CHARS) });
+
+/** 图片附件块契约：只接受已落盘的 sha256 附件引用。 */
+export const imageBlock = z.object({
+  type: z.literal('image'),
+  attachment: z.object({
+    attachmentId: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+    mediaType: z.enum(['image/png', 'image/jpeg', 'image/webp', 'image/gif']),
+    bytes: z.number().int().positive(),
+    width: z.number().int().positive(),
+    height: z.number().int().positive(),
+  }),
+});
 
 /** 消息契约：只保留角色与受限内容。 */
 const messageSchema = z.object({

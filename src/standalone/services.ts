@@ -221,3 +221,60 @@ export function inferAsrProtocol(baseUrl: string, model: string): AsrProtocol {
   if (/xiaomimimo\.com/i.test(baseUrl) || /^mimo-/i.test(model.trim())) return 'chat-audio';
   return 'transcriptions';
 }
+
+/** 自定义语音合成（TTS）请求协议模式。 */
+export type TtsProtocol = 'mimo-chat-audio' | 'openai-speech';
+
+/** 内置 TTS 预设条目（供设置页下拉选单渲染，外部地址仅放后端，绝不硬编码进 chrome.ts）。 */
+export interface TtsPresetDef {
+  readonly id: string;
+  readonly label: string;
+  readonly protocol: TtsProtocol;
+  readonly baseUrl: string;
+  readonly model: string;
+  readonly voice: string;
+  readonly note: string;
+}
+
+/** 小米 MiMo TTS 内置预设音色清单。 */
+export const MIMO_TTS_VOICES = ['mimo_default', '冰糖', '茉莉', 'Mia', 'Chloe', '苏打', '白桦'] as const;
+
+/** 米饭默认语音风格指令（MiMo Chat Audio 支持在 user 消息里附带风格指令）。 */
+export const DEFAULT_TTS_STYLE_PROMPT = '用活泼俏皮、温柔亲切的少女声线自然说话，带一点可爱的暖意，节奏轻松不夸张。';
+
+/** 内置自定义语音合成（TTS）预设清单。 */
+export const BUILTIN_TTS_PRESETS: readonly TtsPresetDef[] = [
+  {
+    id: 'mimo-token-plan',
+    label: '小米 MiMo（Token Plan 订阅）',
+    protocol: 'mimo-chat-audio',
+    baseUrl: 'https://token-plan-cn.xiaomimimo.com/v1',
+    model: 'mimo-v2.5-tts',
+    voice: 'mimo_default',
+    note: 'Token Plan 订阅端点支持 mimo-v2.5-tts（含风格指令与音色克隆），可勾选沿用上方 ASR 配置与密钥。',
+  },
+  {
+    id: 'mimo-official',
+    label: '小米 MiMo 官方（按量）',
+    protocol: 'mimo-chat-audio',
+    baseUrl: 'https://api.xiaomimimo.com/v1',
+    model: 'mimo-v2.5-tts',
+    voice: 'mimo_default',
+    note: '小米 MiMo 官方按量语音合成端点，走 /chat/completions Chat Audio 音频输出模式。',
+  },
+  {
+    id: 'openai-speech',
+    label: '自定义（OpenAI /v1/audio/speech）',
+    protocol: 'openai-speech',
+    baseUrl: '',
+    model: 'tts-1',
+    voice: 'alloy',
+    note: '标准 OpenAI /v1/audio/speech 兼容端点，也支持本机 Kokoro / GPT-SoVITS / Fish Speech 等回环服务。',
+  },
+];
+
+/** 按既有地址或模型名推导默认 TTS 协议。 */
+export function inferTtsProtocol(baseUrl: string, model: string): TtsProtocol {
+  if (/xiaomimimo\.com/i.test(baseUrl) || /^mimo-/i.test(model.trim())) return 'mimo-chat-audio';
+  return 'openai-speech';
+}

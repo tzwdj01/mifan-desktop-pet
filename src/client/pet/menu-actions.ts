@@ -55,6 +55,10 @@ export interface MenuActionDeps {
   setRoamMode?: (mode: RoamMode) => void;
   /** 回家或中断后恢复漫游排期。 */
   resumeRoam?: () => void;
+  /** 切换全动作演示模式（开始 / 停止）。 */
+  toggleShowcase?: () => void;
+  /** 点播单个动画前退出全动作演示（不回待机，由点播接管）。 */
+  stopShowcase?: () => void;
 }
 
 /** 睡着时仍然放行的菜单动作由 shared/menu 的 isSleepAllowedAction 判定（两端共用一份）。 */
@@ -199,7 +203,12 @@ export function createMenuActions(deps: MenuActionDeps): MenuActions {
       deps.resumeRoam?.();
       return;
     }
+    if (leaf.action === 'showcase-toggle') {
+      deps.toggleShowcase?.();
+      return;
+    }
     if (!leaf.anim) return;
+    deps.stopShowcase?.();
     const cuePlaybackId = playbackId ?? null;
     // 文字类朝右站姿是镜像的，点播前强制朝左；keepFacing 时跳过，显式朝向优先。
     if (!keepFacing && isNoMirrorAnimation(deps.animations().categories, leaf.anim) && deps.isFacingRight()) {

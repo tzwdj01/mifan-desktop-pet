@@ -9,6 +9,8 @@ import { type createAiConfig, type StandaloneAiPublicSettings } from '../ai-conf
 import { type AiFetch } from '../ai-transport.ts';
 import { type StandaloneLogger } from '../context.ts';
 import { type BalanceResult } from '../../host/balance/index.ts';
+import { type PetImageSink } from '../../host/image-attachment.ts';
+import { type CustomTtsConfig, type CustomTtsProtocol } from '../../host/voice/builtin-custom-tts.ts';
 
 /** 设置存储：`createAiConfig` 的返回形状。 */
 export type AiStore = ReturnType<typeof createAiConfig>;
@@ -114,6 +116,26 @@ export interface StandaloneAiService {
     apiKey: string;
     missingExplicitKey?: boolean;
   };
+  /** 解析后的生效自定义语音合成（TTS）配置。 */
+  ttsConfig(): CustomTtsConfig;
+  /** 发起一次自定义语音合成试听自检。 */
+  testTtsConnection(input: {
+    protocol?: CustomTtsProtocol;
+    useAsrConfig?: boolean;
+    baseUrl?: string;
+    model?: string;
+    voice?: string;
+    stylePrompt?: string;
+    referenceAudioPath?: string;
+    format?: 'wav' | 'mp3';
+    apiKey?: string;
+    text?: string;
+  }): Promise<{ ok: boolean; message: string; audioBase64?: string; contentType?: string }>;
+  /** 校验并保存音色克隆参考音频样本到本机数据目录。 */
+  saveTtsSample(input: {
+    fileName: string;
+    dataBase64: string;
+  }): Promise<{ ok: true; path: string; fileName: string; bytes: number } | { ok: false; message: string }>;
   /** 是否满足发起请求的全部条件。 */
   isReady(): boolean;
   /** 终止在途请求并释放服务。 */
@@ -124,4 +146,6 @@ export interface StandaloneAiService {
 export interface StandaloneAiDependencies {
   /** 替换 fetch 以隔离网络。 */
   fetch?: AiFetch;
+  /** 本地图片附件存储，用于在发送多模态消息前读取图片。 */
+  attachments?: PetImageSink;
 }

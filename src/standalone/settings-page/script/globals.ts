@@ -6,11 +6,41 @@
  * @module dsh-pet/src/standalone/settings-page/script/globals
  */
 
+import { BRAND_PET_NAME } from '../../../shared/brand.ts';
+
+const FONT_LABELS: Record<string, string> = {
+  candy: '软糖体（内置）',
+  yahei: '微软雅黑 / 苹方',
+  youyuan: '幼圆',
+  kaiti: '楷体',
+  simsun: '宋体',
+  comic: '漫画体',
+  system: '系统默认',
+};
+
 /** 生成全局卡片片段。 */
 export function globalsScript(): string {
   return `
+function globalCardSpecs() {
+  return [
+    { section: 'pet-basic', build: globalFlagsCard },
+    { section: 'pet-basic', build: fontCard },
+    { section: 'pet-motion', build: roamCard },
+    { section: 'pet-motion', build: actionPacksCard },
+    { section: 'pet-motion', build: motionCard },
+    { section: 'pet-motion', build: physicsCard },
+    { section: 'pet-voice', build: voiceCard },
+    { section: 'pet-brain', build: modelCard },
+    { section: 'pet-brain', build: memoryCard },
+    { section: 'pet-brain', build: environmentCard },
+    { section: 'pet-brain', build: codexBridgeCard },
+    { section: 'pet-system', build: updateCard },
+    { section: 'pet-system', build: advancedCard },
+  ];
+}
+
 function globalCards() {
-  return [globalFlagsCard, roamCard, actionPacksCard, voiceCard, fontCard, physicsCard, motionCard, modelCard, memoryCard, environmentCard, codexBridgeCard, updateCard, advancedCard];
+  return globalCardSpecs().map((spec) => spec.build);
 }
 
 function actionPacksCard() {
@@ -43,7 +73,7 @@ function actionPacksCard() {
             title,
             mode,
             [
-              { value: 'auto', label: '自动（春节 / 中秋 / 万圣 / 圣诞 / 跨年前后 3 天）' },
+              { value: 'auto', label: '自动（主要节日 ±3 天与二十四节气 ±1 天）' },
               { value: 'on', label: '始终开启' },
               { value: 'off', label: '关闭' },
             ],
@@ -106,12 +136,12 @@ function roamCard() {
   const g = state.globals;
   return card(
     '屏幕自由漫游',
-    '让米饭在屏幕上自由溜达（多屏模式下默认支持跨屏走动，可在下方「锁定在当前屏幕」开关控制）；进入任务工作状态（思考 / 执行 / 等待）时自动暂停，等任务完成后继续走。单宠勾选「固定位置」时停在原地。',
+    '让${BRAND_PET_NAME}在屏幕上自由溜达（多屏模式下默认支持跨屏走动，可在下方「锁定在当前屏幕」开关控制）；进入任务工作状态（思考 / 执行 / 等待）时自动暂停，等任务完成后继续走。单宠勾选「固定位置」时停在原地。',
     [
       toggleRow(
         'g-roam-enabled',
         '启用屏幕自由漫游',
-        '默认开启全屏自由乱走；也可在米饭右键菜单里随时临时暂停或切换模式。',
+        '默认开启全屏自由乱走；也可在${BRAND_PET_NAME}右键菜单里随时临时暂停或切换模式。',
         g.roam.enabled,
         (value) => {
           g.roam = Object.assign({}, g.roam, { enabled: value });
@@ -147,7 +177,7 @@ function roamCard() {
       toggleRow(
         'g-roam-avoid-cursor',
         '害羞躲鼠标',
-        '关闭时（默认）：鼠标移到米饭身上会自动停下，方便点击、摸摸或右键；开启后：鼠标靠近时米饭会害羞小跑躲开一小段距离（带冷却时间，仍可点到）。',
+        '关闭时（默认）：鼠标移到${BRAND_PET_NAME}身上会自动停下，方便点击、摸摸或右键；开启后：鼠标靠近时${BRAND_PET_NAME}会害羞小跑躲开一小段距离（带冷却时间，仍可点到）。',
         g.roam.avoidCursor,
         (value) => {
           g.roam = Object.assign({}, g.roam, { avoidCursor: value });
@@ -201,6 +231,80 @@ function environmentCard() {
   ]);
 }
 
+function formatHotkeyAccelerator(e) {
+  if (!e) return null;
+  const key = String(e.key || '');
+  const code = String(e.code || '');
+  if (key === 'Escape' && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) return '';
+  if (['Control', 'Shift', 'Alt', 'Meta', 'OS', 'CapsLock', 'NumLock', 'ScrollLock'].includes(key)) return null;
+  const mods = [];
+  if (e.ctrlKey) mods.push('Ctrl');
+  if (e.altKey) mods.push('Alt');
+  if (e.shiftKey) mods.push('Shift');
+  if (e.metaKey) {
+    const plat = typeof navigator !== 'undefined' ? (navigator.platform || navigator.userAgent || '') : '';
+    mods.push(/mac/i.test(plat) ? 'Command' : 'Super');
+  }
+  let mainKey = '';
+  if (code === 'Space' || key === ' ') mainKey = 'Space';
+  else if (/^Key([A-Z])$/.test(code)) mainKey = code.slice(3);
+  else if (/^Digit([0-9])$/.test(code)) mainKey = code.slice(5);
+  else if (/^F([1-9]|1[0-9]|2[0-4])$/.test(code)) mainKey = code;
+  else if (/^F([1-9]|1[0-9]|2[0-4])$/i.test(key)) mainKey = key.toUpperCase();
+  else if (code === 'ArrowUp' || key === 'ArrowUp') mainKey = 'Up';
+  else if (code === 'ArrowDown' || key === 'ArrowDown') mainKey = 'Down';
+  else if (code === 'ArrowLeft' || key === 'ArrowLeft') mainKey = 'Left';
+  else if (code === 'ArrowRight' || key === 'ArrowRight') mainKey = 'Right';
+  else if (code === 'Backquote') mainKey = '\`';
+  else if (code === 'Minus') mainKey = '-';
+  else if (code === 'Equal') mainKey = '=';
+  else if (code === 'BracketLeft') mainKey = '[';
+  else if (code === 'BracketRight') mainKey = ']';
+  else if (code === 'Backslash') mainKey = '\\\\';
+  else if (code === 'Semicolon') mainKey = ';';
+  else if (code === 'Quote') mainKey = "'";
+  else if (code === 'Comma') mainKey = ',';
+  else if (code === 'Period') mainKey = '.';
+  else if (code === 'Slash') mainKey = '/';
+  else if (['Tab', 'Backspace', 'Delete', 'Insert', 'Home', 'End', 'PageUp', 'PageDown'].includes(key)) mainKey = key;
+  else if (key === 'Enter') mainKey = 'Return';
+  else if (key.length === 1 && !/[\\x00-\\x1f\\x7f]/.test(key)) mainKey = key.toUpperCase();
+  if (!mainKey) return null;
+  if (mods.length === 0 && !/^F([1-9]|1[0-9]|2[0-4])$/.test(mainKey)) return null;
+  return mods.concat([mainKey]).join('+');
+}
+
+function voiceHotkeyField(g) {
+  const input = make('input', { type: 'text', id: 'g-voice-hotkey', value: g.voiceHotkey || 'Alt+Space' });
+  input.readOnly = true;
+  input.placeholder = '点击后按下快捷键组合（如 Alt+Space、F8）';
+  input.addEventListener('keydown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const acc = formatHotkeyAccelerator(e);
+    if (acc === '') {
+      if (typeof input.blur === 'function') input.blur();
+      return;
+    }
+    if (!acc) return;
+    input.value = acc;
+    setGlobal('voiceHotkey', acc);
+    markDirty(true);
+  });
+  const resetBtn = button('恢复默认 Alt+Space', () => {
+    input.value = 'Alt+Space';
+    setGlobal('voiceHotkey', 'Alt+Space');
+    markDirty(true);
+  });
+  resetBtn.id = 'g-voice-hotkey-reset';
+  return fieldRow(
+    'g-voice-hotkey',
+    '快捷键按键',
+    make('div', { class: 'row' }, [input, resetBtn]),
+    '点击输入框后直接按下快捷键组合（支持 Alt+Space、Ctrl+Shift+V、F8 等）；录音期间按 Esc 可取消。',
+  );
+}
+
 function voiceCard() {
   const g = state.globals;
   // 运行时目录优先：宿主注册了 Edge / DeepSeek 就都列出来；拉不到回落构建期的内置清单
@@ -208,15 +312,36 @@ function voiceCard() {
     ? state.voiceOptions
     : VOICES.map((voice) => ({ id: voice.id, name: voice.name, tag: voice.tag, provider: voice.provider }));
   const speechProviders = state.speechProviders || [];
-  return card('语音', '四类语音各一个开关，互不从属；音色、识别实现与音量共用。', [
-    toggleRow('g-voice', '手动播报', '右键菜单与斜杠命令触发的碎碎念、对话回复念出来。', g.voiceEnabled, (value) => setGlobal('voiceEnabled', value)),
+  return card('语音', '语音播报与语音输入设置；音色、识别实现与音量共用。', [
+    toggleRow('g-voice', '对话回复语音播报', '开启后，每次对话回复都会自动朗读（不影响碎碎念）。', g.voiceEnabled, (value) => setGlobal('voiceEnabled', value)),
+    toggleRow('g-voice-manual-whisper', '手动碎碎念语音播报', '开启后，右键菜单或斜杠命令主动触发的碎碎念也会念出来。', g.voiceManualWhisperEnabled, (value) => setGlobal('voiceManualWhisperEnabled', value)),
     selectField('g-voice-name', '音色', g.voiceName, voices.map((voice) => ({ value: voice.id, label: voice.name + (voice.tag ? ' · ' + voice.tag : ''), group: voice.provider })), (value) => setGlobal('voiceName', value)),
     voicePreviewRow(),
     numberField('g-voice-volume', '音量（0–1）', g.voiceVolume, (value) => setGlobal('voiceVolume', clampNumber(value, 0, 1, 1)), { min: 0, max: 1, step: 0.05 }),
-    toggleRow('g-voice-whisper', '周期碎碎念也念出来', '定时生成的那句碎碎念念出来。', g.voiceWhisperEnabled, (value) => setGlobal('voiceWhisperEnabled', value)),
+    toggleRow('g-voice-whisper', '定时碎碎念语音播报', '开启后，后台每隔一段时间自动生成的碎碎念也会念出来。', g.voiceWhisperEnabled, (value) => setGlobal('voiceWhisperEnabled', value)),
     toggleRow('g-voice-todo', '待办提醒也念出来', '到点的待办提醒念出来。', g.voiceTodoEnabled, (value) => setGlobal('voiceTodoEnabled', value)),
     toggleRow('g-voice-notify', '通知播报', '任务完成、出错、等你确认时念一句配置的工作状态文案；页面被藏起来也照样念。', g.voiceNotifyEnabled, (value) => setGlobal('voiceNotifyEnabled', value)),
-    selectField('g-speech-provider', '语音识别', g.speechProvider, speechProviders.map((item) => ({ value: item.id, label: item.name })), (value) => setGlobal('speechProvider', value), '按住录音后交给哪个实现转写。提示：Edge TTS 仅负责「文字转语音播报」，不包含语音识别；启用「OpenAI 兼容 (ASR)」后请在下方 ASR 卡片填好接口与独立密钥。'),
+    selectField('g-speech-provider', '语音识别', g.speechProvider, speechProviders.map((item) => ({ value: item.id, label: item.name })), (value) => setGlobal('speechProvider', value), '按住录音或使用全局语音快捷键后交给哪个实现转写。提示：Edge TTS 仅负责「文字转语音播报」，不包含语音识别；启用「OpenAI 兼容 (ASR)」后请在左侧「AI 服务商 → 语音识别（ASR）」填好接口与独立密钥。'),
+    toggleRow('g-voice-hotkey-enabled', '全局语音输入快捷键', '无需打开对话窗或切换焦点，随时按下快捷键直接对${BRAND_PET_NAME}说话并发送。', g.voiceHotkeyEnabled, (value) => setGlobal('voiceHotkeyEnabled', value)),
+    voiceHotkeyField(g),
+    selectField(
+      'g-voice-hotkey-mode',
+      '快捷键录音模式',
+      g.voiceHotkeyMode,
+      [
+        { value: 'vad', label: '模式 A：按一下开说，停顿自动发送（推荐）' },
+        { value: 'toggle', label: '模式 B：再按一次结束并发送' },
+      ],
+      (value) => setGlobal('voiceHotkeyMode', value),
+    ),
+    numberField(
+      'g-voice-silence-ms',
+      '停顿自动发送判定时长（ms）',
+      g.voiceSilenceMs,
+      (value) => setGlobal('voiceSilenceMs', Math.round(clampNumber(value, 500, 4000, 1200))),
+      { min: 500, max: 4000, step: 100, hint: '模式 A 下说完停顿多久自动结束并发送（500–4000 ms，默认 1200 ms）。' },
+    ),
+    toggleRow('g-voice-auto-send', '语音识别完成后自动发送（无需按回车）', '同时作用于悬停 M 与对话窗话筒；开启后识别出文字会立即发送。', g.voiceAutoSend, (value) => setGlobal('voiceAutoSend', value)),
   ]);
 }
 
@@ -249,7 +374,7 @@ function voicePreviewRow() {
         cache: 'no-store',
         headers: { 'X-DSH-Pet-Token': TOKEN, 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          text: '喵～你好呀，我是米饭，今天也要一起摸鱼吗？',
+          text: '喵～你好呀，我是${BRAND_PET_NAME}，今天也要一起摸鱼吗？',
           voice: state.globals.voiceName || DEFAULT_VOICE_ID,
         }),
       });
@@ -286,10 +411,12 @@ function voicePreviewRow() {
   return make('div', { class: 'testRow' }, [btn, result]);
 }
 
+const FONT_LABELS = ${JSON.stringify(FONT_LABELS)};
+
 function fontCard() {
   const g = state.globals;
   return card('外观与字体', '气泡、悬浮提示与对话窗共用的字体。', [
-    selectField('g-font-family', '字体', g.font.family, FONT_IDS.map((id) => ({ value: id, label: id })), (value) => { g.font = Object.assign({}, g.font, { family: value }); }),
+    selectField('g-font-family', '字体', g.font.family, FONT_IDS.map((id) => ({ value: id, label: FONT_LABELS[id] || id })), (value) => { g.font = Object.assign({}, g.font, { family: value }); }),
     numberField('g-font-size', '字号（px）', g.font.size, (value) => { g.font = Object.assign({}, g.font, { size: clampNumber(value, 4, 200, 21) }); }, { min: 4, max: 200, step: 1, hint: '只影响气泡与悬浮提示，对话窗字号不变。' }),
     toggleRow('g-font-follow', '字号随宠物大小缩放', '关掉后恒为上面的字号，不随窗口尺寸变化。', g.font.followPet, (value) => { g.font = Object.assign({}, g.font, { followPet: value }); }),
   ]);
@@ -404,12 +531,15 @@ function pathRows() {
 
 function formatWorkSource(source) {
   if (source === 'watcher') return 'Codex 日志监听 (watcher)';
+  if (source === 'antigravity-watcher') return 'Antigravity 日志监听 (antigravity-watcher)';
   if (source === 'hook') return '外部 Hook 脚本 (hook)';
   return '暂无';
 }
 
 function codexBridgeCard() {
+  const g = state.globals;
   const watchState = make('p', { class: 'fieldHint', id: 'g-codex-watch-state', text: 'Codex 自动监听：读取中…' });
+  const agyWatchState = make('p', { class: 'fieldHint', id: 'g-agy-watch-state', text: 'Antigravity 自动监听：读取中…' });
   const rootsList = make('div', { id: 'g-codex-roots' });
   const lastEvent = make('p', { class: 'fieldHint', id: 'g-codex-last-event', text: '最近联动事件：读取中…' });
   const status = make('span', { class: 'status', id: 'g-codex-status', role: 'status', 'aria-live': 'polite' });
@@ -417,6 +547,7 @@ function codexBridgeCard() {
   const renderMeta = (data) => {
     if (!data || typeof data !== 'object') {
       watchState.textContent = 'Codex 自动监听：暂无法读取遥测状态';
+      agyWatchState.textContent = 'Antigravity 自动监听：暂无法读取遥测状态';
       lastEvent.textContent = '最近联动事件：暂无（来源：暂无）';
       return;
     }
@@ -426,20 +557,31 @@ function codexBridgeCard() {
       '（已追踪 ' +
       tracked +
       ' 个近期会话日志）';
+    const agyTracked = Number.isFinite(data.antigravityTrackedFiles) ? data.antigravityTrackedFiles : 0;
+    agyWatchState.textContent =
+      (data.antigravityWatchEnabled ? 'Antigravity 自动监听：运行中' : 'Antigravity 自动监听：未启用') +
+      '（已追踪 ' +
+      agyTracked +
+      ' 个近期会话日志）';
     rootsList.textContent = '';
-    const roots = Array.isArray(data.watchedRoots) ? data.watchedRoots : [];
-    if (roots.length === 0) {
-      rootsList.appendChild(make('p', { class: 'empty', text: '未配置 Codex sessions 监听目录。' }));
-    } else {
+    const appendRoots = (prefix, roots) => {
       for (const root of roots) {
         if (!root || !root.path) continue;
         rootsList.appendChild(
           make('div', { class: 'pathRow' }, [
-            make('span', { class: 'pathKey', text: root.exists ? '已就绪' : '待生成' }),
+            make('span', { class: 'pathKey', text: prefix + ' ' + (root.exists ? '已就绪' : '待生成') }),
             make('span', { class: 'pathValue', text: String(root.path), title: String(root.path) }),
           ]),
         );
       }
+    };
+    const roots = Array.isArray(data.watchedRoots) ? data.watchedRoots : [];
+    const agyRoots = Array.isArray(data.antigravityWatchedRoots) ? data.antigravityWatchedRoots : [];
+    if (roots.length === 0 && agyRoots.length === 0) {
+      rootsList.appendChild(make('p', { class: 'empty', text: '未配置 AI 会话监听目录。' }));
+    } else {
+      appendRoots('Codex', roots);
+      appendRoots('AGY', agyRoots);
     }
     const activeNote = data.currentState
       ? ' · 当前状态：' + data.currentState + (data.currentTask ? '（' + data.currentTask + '）' : '')
@@ -485,14 +627,16 @@ function codexBridgeCard() {
 
   void fetchMeta(false);
 
-  return card('AI 编程工作状态联动（Codex / 通用 Hook）', '打开上方对应宠物的「工作状态联动」开关后，米饭会自动陪伴你写代码。', [
+  return card('AI 编程工作状态联动（Codex / Antigravity / 通用 Hook）', '打开上方对应宠物的「工作状态联动」开关后，${BRAND_PET_NAME}会自动陪伴你写代码。', [
+    toggleRow('g-antigravity-watch', '启用 Antigravity 自动联动', '自动只读监听本机 ~/.gemini/antigravity/brain 近期会话日志，与 Codex 监听共存、互不冲突。', g.antigravityWatchEnabled, (value) => setGlobal('antigravityWatchEnabled', value)),
     watchState,
+    agyWatchState,
     rootsList,
     lastEvent,
     make('div', { class: 'testRow' }, [refreshBtn, status]),
     make('p', {
       class: 'fieldHint',
-      text: '1. 内置 Codex 联动（免配置）：本机使用 ChatGPT App（内置 Codex）、Codex CLI 或 T3 Code 托管 Codex（均兼容 ccswitch 切换中转站）时，米饭自动只读尾随 CODEX_HOME/sessions 与 ~/.codex/sessions/（及 DSH_PET_CODEX_SESSIONS_DIRS）的 rollout JSONL 日志，绝不改动 config.toml 或读取密钥。',
+      text: '1. 内置 Codex / Antigravity 联动（免配置）：自动只读尾随 CODEX_HOME/sessions 与 ~/.gemini/antigravity/brain 近期日志，绝不改动原始配置或读取密钥。',
     }),
     make('p', {
       class: 'fieldHint',
@@ -574,7 +718,7 @@ function updateCard() {
 
   const hotRestartBtn = button('立即重启应用', async () => {
     hotRestartBtn.disabled = true;
-    setStatus(status, '正在重启米饭并切换新版本…');
+    setStatus(status, '正在重启${BRAND_PET_NAME}并切换新版本…');
     try {
       const response = await fetch('/standalone-ai/hot-update/restart', {
         method: 'POST',

@@ -186,6 +186,7 @@ export function createCardMotion(rt: CardMotionRuntime) {
         if (posFollowRef.current?.isActive() ?? false) return true;
         if (live.current.ownAnim?.isFrozen() ?? false) return true;
         if (live.current.flow?.sleeping() ?? false) return true;
+        if (live.current.showcaseActive?.() ?? false) return true;
         if (live.current.isOverlayOpen?.() ?? false) return true;
         if ((root()?.querySelector('.dsh-pet-todo') ?? null) !== null) return true;
         const ws = workStatusRef.current?.state;

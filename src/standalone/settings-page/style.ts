@@ -27,7 +27,7 @@ export const settingsStyle = `:root{
   --dsw-radius-xs:4px;--dsw-radius-sm:8px;--dsw-radius-md:12px;--dsw-radius-lg:16px;--dsw-radius-panel:28px;
   --dsw-font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei UI",sans-serif;
   --dsh-scrollbar-thumb:var(--dsw-alias-border-l4);--dsh-scrollbar-thumb-hover:var(--dsw-alias-border-l3);
-  --dsh-sidebar-width:208px;--dsh-content-width:880px;
+  --dsh-sidebar-width:224px;--dsh-content-width:880px;
   --dsw-static-neutral-00:#fff;--dsw-alias-bg-layer-1:var(--dsw-static-neutral-bluish-00);
   --dsw-font-s-14:14px/1.55 var(--dsw-font-family);--dsw-font-xxs-12:12px/1.55 var(--dsw-font-family);
   --dsw-font-xxxs-11:11px/1.45 var(--dsw-font-family);
@@ -60,6 +60,15 @@ a{color:var(--dsw-static-blue-500)}
 .navCell[aria-selected=true]{background:var(--dsw-specific-sidebar-nav-item-active);color:var(--dsw-alias-label-primary);font-weight:500}
 .navGlyph{flex:none;width:16px;height:16px;display:block}
 .navLabel{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.navGroup{display:flex;flex-direction:column;gap:2px;margin-top:8px}
+.navGroupHead{display:flex;align-items:center;gap:8px;height:34px;padding:0 10px;border:0;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;font-weight:600;line-height:20px;text-align:left;cursor:pointer}
+.navGroupHead:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.navGroupHead:focus-visible{outline:2px solid var(--dsw-static-blue-500);outline-offset:1px}
+.navGroupChevron{flex:none;width:14px;height:14px;color:var(--dsw-alias-label-tertiary);transition:transform .14s ease}
+.navGroupHead[aria-expanded=false] .navGroupChevron{transform:rotate(-90deg)}
+.navSubList{display:flex;flex-direction:column;gap:2px;padding-left:14px}
+.navSubCell{height:32px;padding:0 10px 0 12px;font-size:12.5px;border-left:2px solid transparent}
+.navSubCell[aria-selected=true]{border-left-color:var(--dsw-static-blue-500)}
 .sideFoot{flex:none;margin-top:10px;padding:9px 10px 2px;border-top:1px solid var(--dsw-alias-border-l1);font-size:11px;line-height:1.5;color:var(--dsw-alias-label-tertiary)}
 .main{display:flex;flex-direction:column;min-width:0;min-height:0}
 .topbar{flex:none;display:flex;align-items:center;justify-content:space-between;gap:16px;height:56px;padding:0 30px;background:var(--dsw-alias-bg-layer-2);border-bottom:1px solid var(--dsw-alias-border-l1)}
@@ -147,6 +156,7 @@ input:disabled,select:disabled,textarea:disabled{background:var(--dsw-static-neu
 .selectItem[aria-selected=true]{background:var(--dsw-specific-sidebar-nav-item-active);font-weight:500}
 .selectSearchRow{position:sticky;top:0;z-index:1;margin:-4px -4px 4px;padding:6px;background:var(--dsw-alias-bg-layer-2);border-bottom:1px solid var(--dsw-alias-border-l3)}
 .selectSearch{width:100%;box-sizing:border-box;padding:6px 8px;font-size:14px;line-height:20px;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-sm);outline:none}
+.selectSearch:focus{border-color:var(--dsw-alias-state-business-primary)}
 .selectEmpty{padding:8px 10px;font-size:13px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
 .dialogMask{position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;padding:24px;background:var(--dsw-alias-bg-mask-1)}
 .dialog{width:min(420px,100%);padding:20px 22px 16px;border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-layer-2);box-shadow:var(--dsw-elevation-prominent)}
@@ -164,8 +174,12 @@ input:disabled,select:disabled,textarea:disabled{background:var(--dsw-static-neu
   .side{padding:10px 8px 8px;border-right:0;border-bottom:1px solid var(--dsw-alias-border-l2)}
   .brand{padding:0 6px 10px}
   .nav{flex:none}
-  .navList{flex-direction:row;gap:4px;padding-bottom:2px;overflow-x:auto;overflow-y:hidden}
+  .navList{flex-direction:row;gap:4px;padding-bottom:2px;overflow-x:auto;overflow-y:hidden;align-items:center}
+  .navGroup{flex-direction:row;align-items:center;margin-top:0}
+  .navGroupHead{display:none}
+  .navSubList{flex-direction:row;padding-left:0;display:flex!important}
   .navCell{flex:0 0 auto;padding:0 12px}
+  .navSubCell{border-left:0}
   .navLabel{flex:none}
   .sideFoot{display:none}
   .topbar{height:48px;padding:0 16px}

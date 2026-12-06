@@ -15,18 +15,21 @@ import {
 } from '../../../shared/bubble-hold.ts';
 import { subscribeVoiceState, subscribeVoiceUtterance, type VoiceState } from '../../../shared/voice.ts';
 import type { EnvState } from '../../../shared/state.ts';
+import type { ShowcaseState } from '../../../shared/showcase.ts';
 import { BUBBLE_DURATION_MS } from '../timings.ts';
 import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import type * as ReactNS from 'react';
 import type { jsx } from 'react/jsx-runtime';
 
 /** 当前该挂哪个气泡；`none` 表示哪个条件都不成立。 */
-export type BubbleSlot = 'todo' | 'work-terminal' | 'whisper' | 'balance' | 'env' | 'work' | 'none';
+export type BubbleSlot = 'todo' | 'showcase' | 'work-terminal' | 'whisper' | 'balance' | 'env' | 'work' | 'none';
 
 /** 优先级判定的输入：全部是渲染期的既成事实，判定本身不产生副作用。 */
 export interface BubbleSlotInput {
   /** 待办面板是否打开；打开时独占槽位，其余气泡一律让位。 */
   todoOn: boolean;
+  /** 全动作演示模式是否处于激活态；仅次于待办面板。 */
+  showcaseOn?: boolean;
   /** 工作状态是否为终态（success / error）。 */
   workTerminal: boolean;
   /** 工作气泡是否点亮。 */
@@ -64,6 +67,7 @@ export interface BubbleSlotInput {
 export function decideBubbleSlot(input: BubbleSlotInput): BubbleSlot {
   // 面板是用户主动打开的窗口：它占槽时其余气泡一律让位，关掉后按原规则恢复。
   if (input.todoOn) return 'todo';
+  if (input.showcaseOn) return 'showcase';
   if (input.workTerminal && input.workOn && input.workText && input.workStatusEnabled) return 'work-terminal';
   if (input.whisperOn && input.whisperText) return 'whisper';
   if (input.balanceOn && input.balanceAvailable && (input.balanceEnabled || input.balanceManual)) return 'balance';
@@ -124,6 +128,15 @@ export type TodoBubbleComponent = (props: { on: boolean; onClose: () => void }) 
 /** 环境气泡组件；props 与 `client/bubble.ts` 的 EnvBubble 一致。 */
 export type EnvBubbleComponent = (props: { state: EnvState; on: boolean }) => ReactNode;
 
+/** 动作演示气泡组件；props 与 `client/bubble.ts` 的 ShowcaseBubble 一致。 */
+export type ShowcaseBubbleComponent = (props: {
+  state: ShowcaseState;
+  onPrev: () => void;
+  onTogglePause: () => void;
+  onNext: () => void;
+  onStop: () => void;
+}) => ReactNode;
+
 /** 四种气泡组件。 */
 export interface BubbleComponents {
   /** 余额气泡。 */
@@ -134,6 +147,8 @@ export interface BubbleComponents {
   todoBubble: TodoBubbleComponent;
   /** 说话气泡。 */
   whisperBubble: WhisperBubbleComponent;
+  /** 动作演示气泡（可选）。 */
+  showcaseBubble?: ShowcaseBubbleComponent;
 }
 
 /** 每次渲染由 PetCard 提供的视图输入。 */
@@ -156,6 +171,12 @@ export interface BubbleSlotsInput {
   assetRoot?: string;
   /** 最近一次环境结果；只有 petId 与本宠物相符时容器才会传。 */
   env: EnvState | null;
+  /** 当前全动作演示状态。 */
+  showcase?: ShowcaseState;
+  onShowcasePrev?: () => void;
+  onShowcaseTogglePause?: () => void;
+  onShowcaseNext?: () => void;
+  onShowcaseStop?: () => void;
 }
 
 /** 气泡单槽对外的读写面。 */
@@ -201,6 +222,7 @@ export function createBubbleSlots(rt: BubbleSlotsRuntime, components: BubbleComp
   const EnvBubble = components.envBubble;
   const TodoBubble = components.todoBubble;
   const WhisperBubble = components.whisperBubble;
+  const ShowcaseBubble = components.showcaseBubble;
 
   return function useBubbleSlots(input: BubbleSlotsInput): BubbleSlots {
     // 余额气泡：显隐与展开页。
@@ -339,6 +361,7 @@ export function createBubbleSlots(rt: BubbleSlotsRuntime, components: BubbleComp
     const node = (): ReactNode => {
       const slot = decideBubbleSlot({
         todoOn,
+        showcaseOn: Boolean(input.showcase?.active && ShowcaseBubble),
         workTerminal: input.workTerminal,
         workOn,
         workText,
@@ -353,6 +376,17 @@ export function createBubbleSlots(rt: BubbleSlotsRuntime, components: BubbleComp
         envAvailable: input.env !== null,
       });
       if (slot === 'todo') return h(TodoBubble, { on: todoOn, onClose: hideTodo });
+      if (slot === 'showcase') {
+        return input.showcase && ShowcaseBubble
+          ? h(ShowcaseBubble, {
+              state: input.showcase,
+              onPrev: input.onShowcasePrev ?? (() => undefined),
+              onTogglePause: input.onShowcaseTogglePause ?? (() => undefined),
+              onNext: input.onShowcaseNext ?? (() => undefined),
+              onStop: input.onShowcaseStop ?? (() => undefined),
+            })
+          : null;
+      }
       if (slot === 'env') {
         return input.env === null ? null : h(EnvBubble, { state: input.env, on: envOn });
       }

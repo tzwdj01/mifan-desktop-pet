@@ -69,6 +69,7 @@ const required = [
   'runtime/electron-helper/main/tray.js', // 桌面模式托盘（同上）
   'runtime/electron-helper/main/windows.js', // 桌面模式窗口与两条实时泵（同上）
   'runtime/electron-helper/main/ipc.js', // 桌面模式 ipc 处理器（同上）
+  'runtime/electron-helper/main/global-voice-hotkey.js', // 桌面模式全局语音快捷键（同上）
   'runtime/electron-helper/main/displays.js', // 桌面模式显示器热更新（同上）
   'runtime/electron-helper/main/user-data.js', // 桌面模式 userData 回退决策（main.js require，缺了会启动即崩）
   'runtime/electron-helper/pointer-target.js', // 桌面模式点击穿透兜底判定（main.js require，缺了会启动即崩）
@@ -82,9 +83,11 @@ const required = [
   'runtime/electron-helper/renderer.js', // 桌面模式渲染端（宠物本体）
   'runtime/electron-helper/sprite/bubble.js', // 桌面模式气泡与提示渲染（sprite.js 的原型扩展，须在其后加载）
   'runtime/electron-helper/sprite/menu.js', // 桌面模式右键菜单（sprite.js 的原型扩展，须在其后加载）
+  'runtime/electron-helper/sprite/voice-hotkey.js', // 桌面模式全局语音快捷键录音与发送（sprite.js 的原型扩展，须在其后加载）
   'runtime/electron-helper/sprite/playback.js', // 桌面模式播放状态机（同上）
   'runtime/electron-helper/sprite/motion.js', // 桌面模式运动驱动（同上）
   'runtime/electron-helper/sprite/roam.js', // 桌面模式 2D 屏幕自由漫游驱动（同上）
+  'runtime/electron-helper/sprite/showcase.js', // 桌面模式全动作演示模式（同上）
   'runtime/electron-helper/sprite/input.js', // 桌面模式指针与命中（同上）
   'runtime/electron-helper/sprite/init.js', // 桌面模式构建期初始化（同上）
   'runtime/electron-helper/sprite/window-fit.js', // 桌面模式窗口落位与钳制补偿（sprite.js 的原型扩展，须在其后加载）
@@ -172,7 +175,17 @@ const walk = (dir) => {
       // 跳过不会进 npm 包的目录
       // dist-app 是 electron-builder 的本地产物（.gitignore 已忽略、不进包），不参与体积估算。
       if (
-        !['node_modules', '.git', 'scripts', 'step01', 'step02', 'step03', 'preview', 'dist-app'].includes(entry.name)
+        ![
+          'node_modules',
+          '.git',
+          'scripts',
+          'step01',
+          'step02',
+          'step03',
+          'preview',
+          'dist-app',
+          'dist-hot-update',
+        ].includes(entry.name)
       ) {
         walk(p);
       }

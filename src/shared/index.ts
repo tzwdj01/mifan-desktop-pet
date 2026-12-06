@@ -8,6 +8,7 @@
  * @module dsh-pet/src/shared/index
  */
 export * from './types.ts';
+export * from './brand.ts';
 export * from './constants.ts';
 export * from './pickers.ts';
 export * from './displays.ts';
@@ -20,6 +21,8 @@ export * from './fonts.ts';
 export * from './notify.ts';
 export * from './menu.ts';
 export * from './chat/index.ts';
+export { setChatVoiceAutoSend } from './chat/dialog.ts';
+export * from './hear.ts';
 export * from './physics.ts';
 export * from './score.ts';
 export * from './score-popup.ts';
@@ -33,4 +36,5 @@ export * from './sleep-hotkey.ts';
 export * from './todo/index.ts';
 export * from './tooltip.ts';
 export * from './voice.ts';
+export * from './showcase.ts';
 export * from './update-scheduler.ts';

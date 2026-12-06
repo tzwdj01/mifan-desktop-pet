@@ -59,6 +59,8 @@ export interface HearControlOptions {
   readonly resizeInput: () => void;
   /** 识别地址；空串表示这个入口没接识别。 */
   readonly hearUrl: string;
+  /** 识别完成且成功插入非空文字后的可选回调。 */
+  readonly onDone?: (text: string) => void;
 }
 
 /** 控件对外只暴露四个动作。 */
@@ -164,6 +166,10 @@ export function createHearControl(opts: HearControlOptions): HearControl {
       }
       hint.hide();
       insertText(text);
+      opts.onDone?.(text);
+      if (typeof CustomEvent === 'function') {
+        input.dispatchEvent(new CustomEvent('dsh-pet-hear-done', { detail: { text } }));
+      }
     } catch (e) {
       hint.flash('录音出错：' + (e instanceof Error ? e.message : String(e)));
     } finally {

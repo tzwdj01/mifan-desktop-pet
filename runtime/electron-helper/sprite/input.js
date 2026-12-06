@@ -115,8 +115,8 @@ Object.assign(PetSprite.prototype, {
     if (!d.dragging) {
       if (Math.hypot(dx, dy) < S.DRAG_THRESHOLD) return;
       d.dragging = true;
-      // 睡觉：位置照常跟手，但不换拖拽动画——睡姿循环整段归睡觉状态机，顶掉就回不来了。
-      if (this.animations.drag.length && !this.sleeping) {
+      // 睡觉 / 全动作演示：位置照常跟手，但不换拖拽动画——防止顶掉当前演示/睡姿循环。
+      if (this.animations.drag.length && !this.sleeping && !this.isShowcaseActive()) {
         this.playOnce(S.pick(this.animations.drag));
       }
       this.syncInputBusy(); // 拖拽成立：主进程兜底通道闭嘴（见 inputBusy）
@@ -170,9 +170,12 @@ Object.assign(PetSprite.prototype, {
       }
       // 拖拽松手：非终态工作状态恢复档位循环，否则回 idle。必须用 playOnce：switchTo(idle,false)
       // 会 loop 播放、ended 永不触发，随机链就再也回不来。
-      // 睡觉：拖拽期间没换过动画、睡姿照播，这里不接回 idle，否则会把睡姿顶掉。
-      if (!this.sleeping && !this.resumeWorkStatusAnim()) {
+      // 睡觉 / 全动作演示：拖拽期间没换过动画，这里不接回 idle；若演示动画恰好在拖拽期间播完则推进下一支。
+      if (!this.sleeping && !this.isShowcaseActive() && !this.resumeWorkStatusAnim()) {
         if (this.animations.idle.length) this.playOnce(S.pick(this.animations.idle, this.anim));
+      } else if (this.isShowcaseActive() && !this.isShowcasePaused()) {
+        const front = this.front === 0 ? this.videoA : this.videoB;
+        if (front && front.ended) this.handleShowcaseEnded();
       }
       // 释放位置 = 弹簧跟随后的实际包围盒左上角（不是指针目标：滞后时落点应跟随宠物实际位置）
       const px = this.pos.x;
@@ -249,7 +252,8 @@ Object.assign(PetSprite.prototype, {
       this.balanceClickable() ||
       this.workClickable() ||
       this.whisperClickable() ||
-      this.updateClickable()
+      this.updateClickable() ||
+      this.showcaseClickable()
     );
   },
 
@@ -278,6 +282,11 @@ Object.assign(PetSprite.prototype, {
   /** 更新提醒气泡此刻是否可点：提供「前往下载 / 忽略此版本」按钮。 */
   updateClickable() {
     return this.bubbleSlot === 'update' && !!(this.updateOn && this.updateInfo);
+  },
+
+  /** 全动作演示气泡此刻是否可点：提供「上一支 / 暂停继续 / 下一支 / 停止」控制按钮。 */
+  showcaseClickable() {
+    return this.bubbleSlot === 'showcase' && this.isShowcaseActive();
   },
 
   /**
@@ -418,6 +427,9 @@ Object.assign(PetSprite.prototype, {
       }
       return;
     }
+    if (this.isShowcaseActive()) {
+      this.stopShowcase({ resume: false });
+    }
     // 点击音效与浏览器同位置：放在「按下已触发积分」的早退之后、点击动画判断之前
     playClickSound();
     if (!this.animations.clicks.length) return;
@@ -455,6 +467,11 @@ Object.assign(PetSprite.prototype, {
     // 按住说话先判：它要吃掉按住期间的自动重复，晚一步就会被输入框收走
     if (this.hearHold.onKeyDown(e)) {
       e.preventDefault();
+      return;
+    }
+    if (e.key === 'Escape' && this.isShowcaseActive() && !this.menuOpen && !this.chatOpen && !this.todoOpen) {
+      e.preventDefault();
+      this.stopShowcase({ resume: true });
       return;
     }
     if (!this.hoverBody) return;

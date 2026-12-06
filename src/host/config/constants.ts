@@ -41,6 +41,27 @@ export const ID_FORBIDDEN = /[\\/:\x00-\x1f]/;
 /** 标识符的最大长度：id 与素材根都会落成目录名，超长在部分文件系统上直接建不出来。 */
 export const MAX_PET_ID_LENGTH = 64;
 
+/** 全局语音快捷键工作模式白名单。 */
+export const VOICE_HOTKEY_MODES = ['vad', 'toggle'] as const;
+
+export const VOICE_HOTKEY_MODE_SET: ReadonlySet<string> = new Set(VOICE_HOTKEY_MODES);
+
+/** 全局语音快捷键最大长度（Electron Accelerator 字符串）。 */
+export const VOICE_HOTKEY_MAX_LENGTH = 64;
+
+/** 全局语音 VAD 停顿判定时长合法范围（ms）。 */
+export const VOICE_SILENCE_MIN_MS = 500;
+export const VOICE_SILENCE_MAX_MS = 4000;
+
+/** 校验 Electron Accelerator 字符串：非空、1..64 字符（trim 后）、不含控制字符。 */
+export function isValidVoiceHotkey(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  // eslint-disable-next-line no-control-regex -- 禁止控制字符（\x00-\x1f, \x7f）进入快捷键配置
+  if (/[\x00-\x1f\x7f]/.test(value)) return false;
+  const trimmed = value.trim();
+  return trimmed.length >= 1 && trimmed.length <= VOICE_HOTKEY_MAX_LENGTH;
+}
+
 /**
  * 标识符能不能当路径片段用：非空、≤{@link MAX_PET_ID_LENGTH} 字符、不含分隔符与保留字符。
  *
@@ -67,11 +88,18 @@ export const GLOBAL_DEFAULT_KEYS = [
   'confineToScreen',
   'roam',
   'voiceEnabled',
+  'voiceManualWhisperEnabled',
   'voiceName',
   'voiceVolume',
   'voiceWhisperEnabled',
   'voiceTodoEnabled',
   'voiceNotifyEnabled',
+  'antigravityWatchEnabled',
+  'voiceHotkeyEnabled',
+  'voiceHotkey',
+  'voiceHotkeyMode',
+  'voiceSilenceMs',
+  'voiceAutoSend',
   'speechProvider',
   'whisperImageEnabled',
   'chatImageEnabled',

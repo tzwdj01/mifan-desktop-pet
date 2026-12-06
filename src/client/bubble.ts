@@ -24,6 +24,12 @@ import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import type * as ReactNS from 'react';
 import type { jsx } from 'react/jsx-runtime';
 import { ROUTE_PATH } from '../shared/constants.ts';
+import {
+  currentShowcaseItem,
+  formatShowcaseHeader,
+  showcaseProgressPercent,
+  type ShowcaseState,
+} from '../shared/showcase.ts';
 import type { EnvState } from '../shared/state.ts';
 import { envBubbleView } from '../shared/env-view.ts';
 import type { EnvIconShape } from '../shared/env-icon.ts';
@@ -126,6 +132,20 @@ const bubbleCss = [
     'align-self:flex-end;padding-bottom:calc(var(--f)*0.22)}',
   '.dsh-pet-bubble .pet-env-foot{margin-top:calc(var(--f)*0.3);padding-top:calc(var(--f)*0.18);' +
     'border-top:1px solid rgba(43,43,43,.1);font-size:calc(var(--f)*0.6);color:rgba(43,43,43,.45)}',
+  // 全动作演示操作气泡：与桌面端同一视觉（顶部进度 + 动作名 + 进度条 + 控制按钮组），沿用米饭气泡暖琥珀配色。
+  '.dsh-pet-bubble .pet-bub-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}',
+  '.dsh-pet-bubble .pet-bub-btn{appearance:none;border:1px solid rgba(90,74,62,.25);border-radius:999px;' +
+    'background:rgba(255,255,255,.9);color:#5a4a3e;font-family:inherit;font-size:calc(var(--f)*0.78);' +
+    'line-height:1.3;padding:3px 9px;cursor:pointer}',
+  '.dsh-pet-bubble .pet-bub-btn:hover{background:#fff7eb}',
+  '.dsh-pet-bubble .pet-bub-btn.is-primary{border-color:#d97706;background:#f59e0b;color:#ffffff}',
+  '.dsh-pet-bubble .pet-bub-btn.is-primary:hover{background:#d97706}',
+  '.dsh-pet-bubble .pet-bub-btn:disabled{opacity:.42;cursor:default;pointer-events:none}',
+  '.dsh-pet-bubble.is-showcase{min-width:calc(var(--f)*9.5);max-width:min(calc(var(--f)*14.5),100%)}',
+  '.dsh-pet-bubble .pet-showcase-name{font-weight:700;color:#1f1f1f}',
+  '.dsh-pet-bubble .pet-showcase-bar{height:calc(var(--f)*0.28);border-radius:999px;background:rgba(43,43,43,.12);' +
+    'overflow:hidden;margin-top:calc(var(--f)*0.3)}',
+  '.dsh-pet-bubble .pet-showcase-fill{display:block;height:100%;border-radius:inherit;background:#f59e0b;transition:width .2s ease}',
 ].join('\n');
 
 /** 注入气泡样式，每页只注入一次。 */
@@ -508,6 +528,101 @@ export function makeEnvBubble(rt: { h: typeof jsx }): (props: { state: EnvState;
     return h('div', { className: 'dsh-pet-bubble' + (on ? ' is-on' : ''), children: body });
   };
 }
+
+/** 动作演示气泡：展示当前进度、动作名与控制按钮。 */
+export function makeShowcaseBubble(rt: {
+  h: typeof jsx;
+}): (props: {
+  state: ShowcaseState;
+  onPrev: () => void;
+  onTogglePause: () => void;
+  onNext: () => void;
+  onStop: () => void;
+}) => ReactNode {
+  const { h } = rt;
+  injectBubbleCss();
+
+  return function ShowcaseBubble({
+    state,
+    onPrev,
+    onTogglePause,
+    onNext,
+    onStop,
+  }: {
+    state: ShowcaseState;
+    onPrev: () => void;
+    onTogglePause: () => void;
+    onNext: () => void;
+    onStop: () => void;
+  }) {
+    const item = currentShowcaseItem(state);
+    if (!state.active || !item) return null;
+    const header = formatShowcaseHeader(state);
+    const pct = showcaseProgressPercent(state);
+    return h('div', {
+      className: 'dsh-pet-bubble dsh-pet-whisper is-showcase is-clickable is-on',
+      onClick: (e: ReactNS.MouseEvent<HTMLDivElement>) => e.stopPropagation(),
+      children: [
+        h('div', { key: 'head', className: 'pet-bub-row pet-bub-sub', children: header }),
+        h('div', { key: 'name', className: 'pet-bub-row pet-showcase-name', children: item.name }),
+        h('div', {
+          key: 'bar',
+          className: 'pet-showcase-bar',
+          children: h('i', { className: 'pet-showcase-fill', style: { width: pct + '%' } }),
+        }),
+        h('div', {
+          key: 'actions',
+          className: 'pet-bub-actions',
+          children: [
+            h('button', {
+              key: 'prev',
+              type: 'button',
+              className: 'pet-bub-btn',
+              disabled: state.index <= 0,
+              onClick: (e: ReactNS.MouseEvent<HTMLButtonElement>) => {
+                e.stopPropagation();
+                onPrev();
+              },
+              children: '上一支',
+            }),
+            h('button', {
+              key: 'pause',
+              type: 'button',
+              className: 'pet-bub-btn is-primary',
+              onClick: (e: ReactNS.MouseEvent<HTMLButtonElement>) => {
+                e.stopPropagation();
+                onTogglePause();
+              },
+              children: state.paused ? '继续' : '暂停',
+            }),
+            h('button', {
+              key: 'next',
+              type: 'button',
+              className: 'pet-bub-btn',
+              disabled: state.index >= state.items.length - 1,
+              onClick: (e: ReactNS.MouseEvent<HTMLButtonElement>) => {
+                e.stopPropagation();
+                onNext();
+              },
+              children: '下一支',
+            }),
+            h('button', {
+              key: 'stop',
+              type: 'button',
+              className: 'pet-bub-btn',
+              onClick: (e: ReactNS.MouseEvent<HTMLButtonElement>) => {
+                e.stopPropagation();
+                onStop();
+              },
+              children: '停止',
+            }),
+          ],
+        }),
+      ],
+    });
+  };
+}
+
 /** 语音状态角标：只在手动触发的播报上出现，右下角绝对定位，不参与文字排版。
  *  `failed` 用静音喇叭——「本该有声却没响」，不是系统告警，所以不上警告符号。 */ function voiceBadgeNode(
   h: typeof jsx,

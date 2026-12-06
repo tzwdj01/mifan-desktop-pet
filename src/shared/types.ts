@@ -246,6 +246,9 @@ export interface FontConfig {
 /** 节日动作包开关模式：自动（节日前后 3 天） / 始终开启 / 关闭。 */
 export type FestivalPackMode = 'auto' | 'on' | 'off';
 
+/** 全局语音输入快捷键工作模式：vad = 按一下开说停顿自动发，toggle = 再按一次结束并发送。 */
+export type VoiceHotkeyMode = 'vad' | 'toggle';
+
 /** 单个可开关动作包定义。 */
 export interface ActionPackConfig {
   label: string;
@@ -304,4 +307,14 @@ export interface ClientConfig {
   eventsRefreshSec: Record<string, number>;
   /** 可开关动作包配置（四季 / 打工猫 / 情绪 / 时节等）。 */
   actionPacks?: ActionPacksConfig;
+  /** 全局语音输入快捷键总开关（桌面模式，默认 true）。 */
+  voiceHotkeyEnabled?: boolean;
+  /** 全局语音输入快捷键（Electron Accelerator 字符串，如 Alt+Space）。 */
+  voiceHotkey?: string;
+  /** 全局语音输入模式：vad = 停顿自动发，toggle = 再按一次发送。 */
+  voiceHotkeyMode?: VoiceHotkeyMode;
+  /** VAD 停顿自动发送判定时长（ms，500..4000，默认 1200）。 */
+  voiceSilenceMs?: number;
+  /** 语音识别完成后是否自动发送（无需按回车，默认 true）。 */
+  voiceAutoSend?: boolean;
 }

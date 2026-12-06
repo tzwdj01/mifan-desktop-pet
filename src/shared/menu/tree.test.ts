@@ -8,7 +8,8 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { buildMoreBranch, isSleepAllowedAction, readMenuItems } from './tree.ts';
+import { buildMoreBranch, isSleepAllowedAction, readMenuItems, showcaseMenuLeaf } from './tree.ts';
+import type { Animations } from '../types.ts';
 
 describe('isSleepAllowedAction —— 睡着时仍然放行的动作', () => {
   test('睡觉 / 起来 / 维护类 / 第三方菜单项放行', () => {
@@ -17,12 +18,55 @@ describe('isSleepAllowedAction —— 睡着时仍然放行的动作', () => {
     }
   });
 
-  test('打扰类一律不放行（对话 / 碎碎念 / 余额 / 待办 / 动作点播）', () => {
-    for (const action of ['chat', 'whisper', 'show-balance', 'todo']) {
+  test('打扰类一律不放行（对话 / 碎碎念 / 余额 / 待办 / 动作演示 / 动作点播）', () => {
+    for (const action of ['chat', 'whisper', 'show-balance', 'todo', 'showcase-toggle']) {
       assert.equal(isSleepAllowedAction(action), false, action + ' 应被拒');
     }
     // 点播动画的叶子只有 anim、没有 action
     assert.equal(isSleepAllowedAction(undefined), false);
+  });
+});
+
+describe('showcaseMenuLeaf —— 全动作演示右键入口', () => {
+  const anims: Animations = {
+    idle: ['a', 'b'],
+    turn: ['c'],
+    drag: [],
+    clicks: [],
+    moves: { default: {}, actions: [] },
+    categories: [],
+    events: {},
+  };
+
+  test('空动画池不显示该菜单项', () => {
+    assert.equal(
+      showcaseMenuLeaf(
+        {
+          idle: [],
+          turn: [],
+          drag: [],
+          clicks: [],
+          moves: { default: {}, actions: [] },
+          categories: [],
+          events: {},
+        },
+        false,
+      ),
+      null,
+    );
+  });
+
+  test('空闲态显示「演示全部动作（N 支）」，演示中切换为「停止动作演示」', () => {
+    assert.deepEqual(showcaseMenuLeaf(anims, false), {
+      label: '演示全部动作',
+      action: 'showcase-toggle',
+      hint: '3 支',
+    });
+    assert.deepEqual(showcaseMenuLeaf(anims, true), {
+      label: '停止动作演示',
+      action: 'showcase-toggle',
+      hint: '进行中',
+    });
   });
 });
 

@@ -9,6 +9,8 @@ import { describe, test } from 'node:test';
 import {
   actionPacksValid,
   DEDICATED_WORK_STATUS_ACTIONS,
+  FESTIVAL_PACK_ID,
+  isActionPackActive,
   matchFestivalWindow,
   resolveEntryActionPacks,
   SECOND_SLEEP_SET,
@@ -58,6 +60,40 @@ describe('matchFestivalWindow —— 五大节日（春节/中秋/万圣/圣诞/
     assert.equal(matchFestivalWindow(localDate(2026, 9, 25)), '中秋节');
     assert.equal(matchFestivalWindow(localDate(2026, 9, 28)), '中秋节');
     assert.equal(matchFestivalWindow(localDate(2026, 9, 29)), null);
+  });
+});
+
+describe('isActionPackActive —— 节日 ±3 天与二十四节气 ±1 天联动', () => {
+  test('auto 模式下在二十四节气 ±1 天自动激活，主要节日重叠时以节日名优先', () => {
+    // 2026 立春 2-04、谷雨 4-20、冬至 12-22
+    assert.deepEqual(isActionPackActive(FESTIVAL_PACK_ID, 'auto', localDate(2026, 2, 4)), {
+      active: true,
+      matchedHoliday: '立春',
+    });
+    assert.deepEqual(isActionPackActive(FESTIVAL_PACK_ID, 'auto', localDate(2026, 2, 3)), {
+      active: true,
+      matchedHoliday: '立春',
+    });
+    assert.deepEqual(isActionPackActive(FESTIVAL_PACK_ID, 'auto', localDate(2026, 4, 20)), {
+      active: true,
+      matchedHoliday: '谷雨',
+    });
+    assert.deepEqual(isActionPackActive(FESTIVAL_PACK_ID, 'auto', localDate(2026, 12, 21)), {
+      active: true,
+      matchedHoliday: '冬至',
+    });
+
+    // 2026-02-18 既是雨水当天，又落在 2-17 春节 ±3 天内 → 春节优先
+    assert.deepEqual(isActionPackActive(FESTIVAL_PACK_ID, 'auto', localDate(2026, 2, 18)), {
+      active: true,
+      matchedHoliday: '春节',
+    });
+
+    // 2026-11-28（小雪 11-22 过后 6 天、大雪 12-07 前 9 天）→ 不命中
+    assert.deepEqual(isActionPackActive(FESTIVAL_PACK_ID, 'auto', localDate(2026, 11, 28)), {
+      active: false,
+      matchedHoliday: null,
+    });
   });
 });
 

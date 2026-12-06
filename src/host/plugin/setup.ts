@@ -9,9 +9,11 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths';
+import { BRAND_DATA_DIR_NAME } from '../../shared/brand.ts';
 import { listBalanceProviders, registerBalanceProvider } from '../balance/index.ts';
 import { listCatalog, registerVoiceProvider } from '../voice/registry.ts';
 import { listSpeechCatalog, registerSpeechProvider } from '../voice/speech-registry.ts';
+import type { CustomTtsConfig } from '../voice/builtin-custom-tts.ts';
 import type { OpenAiAsrConfig } from '../voice/builtin-openai-asr.ts';
 import { listChatMemoryProviders, registerChatMemoryProvider } from '../chat-memory-provider.ts';
 import { migrateUserConfig, type ConfigPaths } from '../config.ts';
@@ -70,6 +72,8 @@ export interface HostSetup {
   readonly standaloneDeepseekKey: () => string | undefined;
   /** 独立模式的 OpenAI 兼容 ASR 配置；DSH 模式下为 undefined。 */
   readonly standaloneOpenAiAsr: () => OpenAiAsrConfig | undefined;
+  /** 独立模式的自定义语音合成（TTS）配置；DSH 模式下为 undefined。 */
+  readonly standaloneCustomTts: () => CustomTtsConfig | undefined;
   /** 轮询快照 */
   readonly state: PollStateStore;
   /** 第三方菜单注册表 */
@@ -93,7 +97,7 @@ export function createHostSetup(ctx: HostSetupContext): HostSetup {
   // 用户数据根：配置与用户素材统一收敛于此（扩展包按 <插件id> 各自建目录）
   const dshHome = resolveDshHome();
 
-  const userRoot = join(dshHome, 'dsh-pet');
+  const userRoot = join(dshHome, BRAND_DATA_DIR_NAME);
 
   // 统一日志出口（单文件、按大小截断，见 ./log-file）：桌面版 DSH 没有控制台，ctx.logger 只写
   // stdout 等于把排障信息丢掉；base 保留终端输出。
@@ -156,6 +160,12 @@ export function createHostSetup(ctx: HostSetupContext): HostSetup {
   const standaloneOpenAiAsr = (): OpenAiAsrConfig | undefined => {
     const service = optionalService('standaloneAi') as { asrConfig?: () => OpenAiAsrConfig } | undefined;
     return service?.asrConfig?.();
+  };
+
+  /** 独立模式的自定义语音合成（TTS）生效配置（地址与密钥已按 useAsrConfig 合成）。 */
+  const standaloneCustomTts = (): CustomTtsConfig | undefined => {
+    const service = optionalService('standaloneAi') as { ttsConfig?: () => CustomTtsConfig } | undefined;
+    return service?.ttsConfig?.();
   };
 
   // 用户主配置（可编辑层）与文件宠物目录；配置读取/合并统一走 readAllConfig（./config）。
@@ -264,6 +274,7 @@ export function createHostSetup(ctx: HostSetupContext): HostSetup {
     standaloneAiBalance,
     standaloneDeepseekKey,
     standaloneOpenAiAsr,
+    standaloneCustomTts,
     state,
     menuRegistry,
     playback,

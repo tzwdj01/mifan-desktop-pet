@@ -118,6 +118,24 @@ describe('decideBubbleSlot —— 同一时刻只挂一个气泡', () => {
     );
     assert.equal(slot, 'todo');
   });
+
+  test('全动作演示气泡仅次于待办面板，压过终态任务 / 说话 / 余额', () => {
+    assert.equal(
+      decideBubbleSlot(
+        input({
+          showcaseOn: true,
+          workTerminal: true,
+          workOn: true,
+          workText: '跑完了',
+          whisperOn: true,
+          whisperText: '在',
+          balanceOn: true,
+        }),
+      ),
+      'showcase',
+    );
+    assert.equal(decideBubbleSlot(input({ todoOn: true, showcaseOn: true })), 'todo');
+  });
 });
 
 describe('balancePageCount —— 余额气泡可翻页数', () => {

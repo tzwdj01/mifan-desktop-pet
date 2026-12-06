@@ -63,17 +63,17 @@ export function createCardDrag(rt: CardDragRuntime) {
     // 拖拽驱动每次事件取的当帧能力：逐渲染重建，驱动长期持有这个 getter。
     const dragCard = (): DragCard => {
       const metrics = motion.metrics();
+      const keepPose = (live.current.flow?.sleeping() ?? false) || (live.current.showcaseActive?.() ?? false);
       return {
         petId: cfgRef.current.id,
         size: metrics.size,
         halfW: metrics.halfW,
         halfH: metrics.halfH,
         physics: cfgRef.current.physics,
-        // 睡着时不给拖拽动画：可以拖、位置跟手，但保持睡姿（空池 = 驱动退化为只拖不换源）
-        dragAnims: (live.current.flow?.sleeping() ?? false) ? [] : cfgRef.current.animations.drag,
+        // 睡着 / 全动作演示时不给拖拽与松手动画：可以拖、位置跟手，但保持当前演示/睡姿
+        dragAnims: keepPose ? [] : cfgRef.current.animations.drag,
         clickAnims: cfgRef.current.animations.clicks,
-        // 松手同理：睡着时不给回 idle 的动画，否则拖一下就把睡姿换掉了
-        idleAnims: (live.current.flow?.sleeping() ?? false) ? [] : cfgRef.current.animations.idle,
+        idleAnims: keepPose ? [] : cfgRef.current.animations.idle,
         currentAnim: card.animRef.current,
         setOnce: (on) => setOnce(on),
         playAnim: (name) => setAnim(name),

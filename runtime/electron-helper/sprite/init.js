@@ -142,6 +142,9 @@ Object.assign(PetSprite.prototype, {
     // todoPanel 是面板句柄（占气泡槽，节点塞在 this.bubble 里），todoOpen 是穿透守卫标记。
     this.todoPanel = null;
     this.todoOpen = false;
+    // 全动作演示模式：依次播放全部可用动作，顶部气泡实时显示进度与控制按钮。
+    this.showcase = S.SHOWCASE_IDLE;
+    this.showcaseSkipTimer = null;
   },
 
   /** 建 DOM 并把首帧位置落到窗口；布局数值全部来自上面算好的 geometry。 */
@@ -182,6 +185,10 @@ Object.assign(PetSprite.prototype, {
     this.bubble.className = 'pet-bubble';
     // 气泡点击按当前槽位分流：说话气泡戳破、工作气泡跳会话、余额气泡切页。都就地吞掉事件，别落到下面的本体命中层。
     this.bubble.addEventListener('click', (e) => {
+      if (this.showcaseClickable()) {
+        e.stopPropagation();
+        return;
+      }
       if (this.whisperClickable()) {
         e.stopPropagation();
         e.preventDefault();

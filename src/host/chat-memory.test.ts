@@ -220,7 +220,7 @@ describe('createChatMemory —— 指定配图的碎碎念', () => {
   });
 
   test('voiceTo：传了就用传的，没传按 display 推导（默认宠物 display=both → desktop）', async () => {
-    const ws = poolWorkspace({ voiceEnabled: true });
+    const ws = poolWorkspace({ voiceManualWhisperEnabled: true });
     const records: Array<{ petId: string; leaf: string; data: Record<string, unknown> }> = [];
     try {
       await createMemory('随便一句', ws, ws.memeDir, { records }).publishWhisper('main', undefined, 'web');
@@ -232,7 +232,7 @@ describe('createChatMemory —— 指定配图的碎碎念', () => {
       rmSync(ws.dir, { recursive: true, force: true });
     }
   });
-  test('四类语音各由自己的开关决定：周期碎碎念看 voiceWhisperEnabled，手动触发看 voiceEnabled', async () => {
+  test('四类语音各由自己的开关决定：周期碎碎念看 voiceWhisperEnabled，手动触发看 voiceManualWhisperEnabled', async () => {
     const off = tempWorkspace();
     const offRecords: Array<{ petId: string; leaf: string; data: Record<string, unknown> }> = [];
     try {
@@ -250,7 +250,7 @@ describe('createChatMemory —— 指定配图的碎碎念', () => {
       rmSync(off.dir, { recursive: true, force: true });
     }
 
-    const on = tempWorkspace({ voiceWhisperEnabled: true, voiceEnabled: true });
+    const on = tempWorkspace({ voiceWhisperEnabled: true, voiceManualWhisperEnabled: true, voiceEnabled: true });
     const onRecords: Array<{ petId: string; leaf: string; data: Record<string, unknown> }> = [];
     try {
       await createMemory('一句', on, undefined, { records: onRecords }).publishWhisper(
@@ -265,6 +265,33 @@ describe('createChatMemory —— 指定配图的碎碎念', () => {
       assert.equal(onRecords[1]?.data.voiceTo, 'desktop', '开关打开后手动触发照常带 voiceTo');
     } finally {
       rmSync(on.dir, { recursive: true, force: true });
+    }
+
+    // 独立开关 voiceManualWhisperEnabled 与 voiceEnabled 互不干扰：
+    // 1) voiceEnabled=true, voiceManualWhisperEnabled=false -> 对话念、手动碎碎念不念
+    const splitA = tempWorkspace({ voiceEnabled: true, voiceManualWhisperEnabled: false });
+    const recordsA: Array<{ petId: string; leaf: string; data: Record<string, unknown> }> = [];
+    try {
+      const memA = createMemory('收到', splitA, undefined, { records: recordsA });
+      await memA.publishWhisper('main');
+      assert.equal('voiceTo' in (recordsA[0]?.data ?? {}), false, '手动碎碎念关闭时不得带 voiceTo');
+      await memA.chatWithPet('main', '你好');
+      assert.equal(recordsA[1]?.data.voiceTo, 'desktop', '对话播报开启时仍带 voiceTo');
+    } finally {
+      rmSync(splitA.dir, { recursive: true, force: true });
+    }
+
+    // 2) voiceEnabled=false, voiceManualWhisperEnabled=true -> 对话不念、手动碎碎念念
+    const splitB = tempWorkspace({ voiceEnabled: false, voiceManualWhisperEnabled: true });
+    const recordsB: Array<{ petId: string; leaf: string; data: Record<string, unknown> }> = [];
+    try {
+      const memB = createMemory('收到', splitB, undefined, { records: recordsB });
+      await memB.publishWhisper('main');
+      assert.equal(recordsB[0]?.data.voiceTo, 'desktop', '手动碎碎念独立开启后照常带 voiceTo');
+      await memB.chatWithPet('main', '你好');
+      assert.equal('voiceTo' in (recordsB[1]?.data ?? {}), false, '对话播报关闭时不得带 voiceTo');
+    } finally {
+      rmSync(splitB.dir, { recursive: true, force: true });
     }
   });
 });

@@ -47,8 +47,9 @@ export function cachePath(userRoot: string, key: string, format: VoiceFormat): s
  * @param text - 待合成文本。
  * @returns 十六进制 sha1。
  */
-export function cacheKey(voiceId: string, rate: number, text: string): string {
-  return createHash('sha1').update(`${voiceId}\n${rate}\n${text}`).digest('hex');
+export function cacheKey(voiceId: string, rate: number, text: string, fingerprint?: string): string {
+  const payload = fingerprint ? `${voiceId}\n${rate}\n${text}\n${fingerprint}` : `${voiceId}\n${rate}\n${text}`;
+  return createHash('sha1').update(payload).digest('hex');
 }
 
 /**

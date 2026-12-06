@@ -12,7 +12,9 @@ import { readAiSettings, writeAiSettings } from './ai-storage.ts';
 import {
   BUILTIN_SERVICES,
   CUSTOM_SERVICE,
+  DEFAULT_TTS_STYLE_PROMPT,
   inferAsrProtocol,
+  inferTtsProtocol,
   KEY_NAMES,
   sameEndpoint,
   serviceKeyName,
@@ -20,6 +22,7 @@ import {
   type AsrProtocol,
   type KeyName,
   type ServiceId,
+  type TtsProtocol,
 } from './services.ts';
 
 /** 每个服务商的密钥：键名固定，值只写不回显。 */
@@ -63,6 +66,34 @@ export interface StandaloneAsrPublicSettings {
   hasKey: boolean;
 }
 
+/** 独立版自定义语音合成（TTS / 小米 MiMo）持久化配置。 */
+export interface StoredTtsSettings {
+  enabled: boolean;
+  protocol: TtsProtocol;
+  useAsrConfig: boolean;
+  baseUrl: string;
+  model: string;
+  voice: string;
+  stylePrompt: string;
+  referenceAudioPath: string;
+  format: 'wav' | 'mp3';
+  apiKey: string;
+}
+
+/** 对外可见的自定义 TTS 配置视图：密钥只以状态表示，绝不含明文。 */
+export interface StandaloneTtsPublicSettings {
+  enabled: boolean;
+  protocol: TtsProtocol;
+  useAsrConfig: boolean;
+  baseUrl: string;
+  model: string;
+  voice: string;
+  stylePrompt: string;
+  referenceAudioPath: string;
+  format: 'wav' | 'mp3';
+  hasKey: boolean;
+}
+
 interface StoredAiSettings {
   /** 当前服务商；自定义为 'custom'。 */
   service: ServiceId;
@@ -76,6 +107,8 @@ interface StoredAiSettings {
   deepseekApiKey: string;
   /** OpenAI 兼容语音识别配置。 */
   asr: StoredAsrSettings;
+  /** 自定义语音合成（TTS / 小米 MiMo）配置。 */
+  tts: StoredTtsSettings;
   /** 对话时是否开启 DeepSeek 服务端联网搜索。 */
   webSearch: boolean;
   automaticWhispers: boolean;
@@ -122,6 +155,8 @@ export interface StandaloneAiPublicSettings {
   hasDeepseekKey: boolean;
   /** 独立版 OpenAI 兼容语音识别配置视图（密钥只暴露 hasKey）。 */
   asr: StandaloneAsrPublicSettings;
+  /** 自定义语音合成（TTS / 小米 MiMo）配置视图（密钥只暴露 hasKey）。 */
+  tts: StandaloneTtsPublicSettings;
   /** 对话时是否开启 DeepSeek 服务端联网搜索。 */
   webSearch: boolean;
   /** 已保存密钥的键名，用于在切换服务商时显示各自的状态。 */
@@ -154,6 +189,19 @@ const DEFAULT_ASR: Readonly<StoredAsrSettings> = Object.freeze({
   apiKey: '',
 });
 
+const DEFAULT_TTS: Readonly<StoredTtsSettings> = Object.freeze({
+  enabled: false,
+  protocol: 'mimo-chat-audio',
+  useAsrConfig: true,
+  baseUrl: '',
+  model: 'mimo-v2.5-tts',
+  voice: 'mimo_default',
+  stylePrompt: DEFAULT_TTS_STYLE_PROMPT,
+  referenceAudioPath: '',
+  format: 'wav',
+  apiKey: '',
+});
+
 /** 落盘默认值；未配置时 AI 保持关闭（地址与密钥为空即不可用）。 */
 const DEFAULT_STORED: Readonly<StoredAiSettings> = Object.freeze({
   service: CUSTOM_SERVICE,
@@ -163,6 +211,7 @@ const DEFAULT_STORED: Readonly<StoredAiSettings> = Object.freeze({
   timeoutMs: 30_000,
   deepseekApiKey: '',
   asr: { ...DEFAULT_ASR },
+  tts: { ...DEFAULT_TTS },
   webSearch: true,
   automaticWhispers: false,
   whisperIntervalSec: 300,
@@ -180,7 +229,13 @@ function derive(stored: StoredAiSettings): StandaloneAiSettings {
 
 /** 默认成品配置。 */
 export const DEFAULT_AI_SETTINGS: Readonly<StandaloneAiSettings> = Object.freeze(
-  derive({ ...DEFAULT_STORED, keys: { ...EMPTY_KEYS }, profiles: builtinProfiles(), asr: { ...DEFAULT_ASR } }),
+  derive({
+    ...DEFAULT_STORED,
+    keys: { ...EMPTY_KEYS },
+    profiles: builtinProfiles(),
+    asr: { ...DEFAULT_ASR },
+    tts: { ...DEFAULT_TTS },
+  }),
 );
 
 /** 只接受空值或干净的 HTTP 或 HTTPS 地址；账号、查询参数与片段都不允许。 */
@@ -202,6 +257,16 @@ function safeEndpoint(value: string): boolean {
 function containsControlChar(s: string): boolean {
   for (let i = 0; i < s.length; i++) {
     const code = s.charCodeAt(i);
+    if ((code >= 0 && code <= 31) || code === 127) return true;
+  }
+  return false;
+}
+
+/** 风格指令专用控制字符检查：允许常见换行与制表符，拒绝其他控制字符。 */
+function containsUnsafeControlChar(s: string): boolean {
+  for (let i = 0; i < s.length; i++) {
+    const code = s.charCodeAt(i);
+    if (code === 9 || code === 10 || code === 13) continue;
     if ((code >= 0 && code <= 31) || code === 127) return true;
   }
   return false;
@@ -274,6 +339,64 @@ const asrPatchSchema = z
   })
   .strict();
 
+const ttsStoredSchema = z
+  .object({
+    enabled: z.boolean(),
+    protocol: z.enum(['mimo-chat-audio', 'openai-speech']).default('mimo-chat-audio'),
+    useAsrConfig: z.boolean(),
+    baseUrl: z.string().max(2048).refine(safeEndpoint),
+    model: z
+      .string()
+      .max(200)
+      .refine((s) => !containsControlChar(s) && s === s.trim()),
+    voice: z
+      .string()
+      .max(200)
+      .refine((s) => !containsControlChar(s) && s === s.trim()),
+    stylePrompt: z
+      .string()
+      .max(1000)
+      .refine((s) => !containsUnsafeControlChar(s)),
+    referenceAudioPath: z
+      .string()
+      .max(1024)
+      .refine((s) => !containsControlChar(s)),
+    format: z.enum(['wav', 'mp3']).default('wav'),
+    apiKey: secret,
+  })
+  .strict();
+
+const ttsPatchSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    protocol: z.enum(['mimo-chat-audio', 'openai-speech']).optional(),
+    useAsrConfig: z.boolean().optional(),
+    baseUrl: z.string().max(2048).refine(safeEndpoint).optional(),
+    model: z
+      .string()
+      .max(200)
+      .refine((s) => !containsControlChar(s) && s === s.trim())
+      .optional(),
+    voice: z
+      .string()
+      .max(200)
+      .refine((s) => !containsControlChar(s) && s === s.trim())
+      .optional(),
+    stylePrompt: z
+      .string()
+      .max(1000)
+      .refine((s) => !containsUnsafeControlChar(s))
+      .optional(),
+    referenceAudioPath: z
+      .string()
+      .max(1024)
+      .refine((s) => !containsControlChar(s))
+      .optional(),
+    format: z.enum(['wav', 'mp3']).optional(),
+    apiKey: secret.optional(),
+  })
+  .strict();
+
 /** 落盘内容的完整校验。 */
 const persistedSchema = z
   .object({
@@ -284,6 +407,7 @@ const persistedSchema = z
     timeoutMs: z.number().int().min(1000).max(60_000),
     deepseekApiKey: secret,
     asr: asrStoredSchema,
+    tts: ttsStoredSchema,
     webSearch: z.boolean(),
     automaticWhispers: z.boolean(),
     whisperIntervalSec: z.number().int().min(60).max(86400),
@@ -301,12 +425,15 @@ const patchSchema = z
     timeoutMs: z.number().int().min(1000).max(60_000).optional(),
     deepseekApiKey: secret.optional(),
     asr: asrPatchSchema.optional(),
+    tts: ttsPatchSchema.optional(),
     webSearch: z.boolean().optional(),
     automaticWhispers: z.boolean().optional(),
     whisperIntervalSec: z.number().int().min(60).max(86400).optional(),
     clearKey: z.boolean().optional(),
     clearDeepseekKey: z.boolean().optional(),
     clearAsrKey: z.boolean().optional(),
+    clearTtsKey: z.boolean().optional(),
+    clearTtsSample: z.boolean().optional(),
     /** 旧文件会带这个键；读盘时整份配置也走补丁校验，所以必须接受，但取值一律被覆盖成 true。 */
     enabled: z.boolean().optional(),
   })
@@ -373,14 +500,19 @@ export function validateSettings(input: unknown, previous: Readonly<StandaloneAi
     if (patch.clearKey && written.length > 0) throw new Error('Conflicting key changes');
     if (patch.clearDeepseekKey && patch.deepseekApiKey) throw new Error('Conflicting key changes');
     if (patch.clearAsrKey && patch.asr?.apiKey) throw new Error('Conflicting key changes');
+    if (patch.clearTtsKey && patch.tts?.apiKey) throw new Error('Conflicting key changes');
+    if (patch.clearTtsSample && patch.tts?.referenceAudioPath) throw new Error('Conflicting sample changes');
 
     const {
       clearKey,
       clearDeepseekKey,
       clearAsrKey,
+      clearTtsKey,
+      clearTtsSample,
       keys: _keys,
       profiles: _profiles,
       asr: asrPatch,
+      tts: ttsPatch,
       ...values
     } = patch;
     void _keys;
@@ -410,6 +542,24 @@ export function validateSettings(input: unknown, previous: Readonly<StandaloneAi
       apiKey: clearAsrKey ? '' : asrPatch?.apiKey || prevAsr.apiKey,
     };
 
+    const prevTts = previous.tts ?? DEFAULT_TTS;
+    const nextTtsBase = ttsPatch?.baseUrl ?? prevTts.baseUrl;
+    const nextTtsModel = ttsPatch?.model ?? prevTts.model;
+    const resolvedTtsProtocol: TtsProtocol =
+      ttsPatch?.protocol ?? prevTts.protocol ?? inferTtsProtocol(nextTtsBase, nextTtsModel);
+    const tts: StoredTtsSettings = {
+      enabled: ttsPatch?.enabled ?? prevTts.enabled,
+      protocol: resolvedTtsProtocol,
+      useAsrConfig: ttsPatch?.useAsrConfig ?? prevTts.useAsrConfig,
+      baseUrl: nextTtsBase,
+      model: nextTtsModel,
+      voice: ttsPatch?.voice ?? prevTts.voice,
+      stylePrompt: ttsPatch?.stylePrompt ?? prevTts.stylePrompt,
+      referenceAudioPath: clearTtsSample ? '' : (ttsPatch?.referenceAudioPath ?? prevTts.referenceAudioPath),
+      format: ttsPatch?.format ?? prevTts.format,
+      apiKey: clearTtsKey ? '' : ttsPatch?.apiKey || prevTts.apiKey,
+    };
+
     // 配置填一半只是暂时不可用，不该连保存都拒绝；启用位不再有语义，一律写回 true。
     const stored = persistedSchema.parse({
       service,
@@ -419,6 +569,7 @@ export function validateSettings(input: unknown, previous: Readonly<StandaloneAi
       timeoutMs: values.timeoutMs ?? previous.timeoutMs,
       deepseekApiKey,
       asr,
+      tts,
       webSearch: values.webSearch ?? previous.webSearch,
       automaticWhispers: values.automaticWhispers ?? previous.automaticWhispers,
       whisperIntervalSec: values.whisperIntervalSec ?? previous.whisperIntervalSec,
@@ -446,7 +597,7 @@ export function persistedSettings(settings: Readonly<StandaloneAiSettings>): Sto
 
 /** 去掉密钥与启用位，只保留密钥是否已保存。 */
 function redact(settings: Readonly<StandaloneAiSettings>): StandaloneAiPublicSettings {
-  const { apiKey, deepseekApiKey, enabled, keys, asr, ...rest } = settings;
+  const { apiKey, deepseekApiKey, enabled, keys, asr, tts, ...rest } = settings;
   // 启用位只为旧文件保留，不进对外视图；解构出来显式丢弃，否则 lint 会当成未使用变量。
   void enabled;
   return {
@@ -460,6 +611,18 @@ function redact(settings: Readonly<StandaloneAiSettings>): StandaloneAiPublicSet
       baseUrl: asr.baseUrl,
       model: asr.model,
       hasKey: asr.apiKey.length > 0,
+    },
+    tts: {
+      enabled: tts.enabled,
+      protocol: tts.protocol,
+      useAsrConfig: tts.useAsrConfig,
+      baseUrl: tts.baseUrl,
+      model: tts.model,
+      voice: tts.voice,
+      stylePrompt: tts.stylePrompt,
+      referenceAudioPath: tts.referenceAudioPath,
+      format: tts.format,
+      hasKey: tts.apiKey.length > 0,
     },
     savedKeys: KEY_NAMES.filter((name) => keys[name].length > 0),
   };
@@ -495,6 +658,13 @@ export function createAiConfig(home: string): AiConfigStore {
         migratedAsr.protocol === 'transcriptions' || migratedAsr.protocol === 'chat-audio'
           ? migratedAsr.protocol
           : inferAsrProtocol(loadedAsrBase, loadedAsrModel);
+      const migratedTts = isRecord(migrated) && isRecord(migrated.tts) ? migrated.tts : {};
+      const loadedTtsBase = typeof migratedTts.baseUrl === 'string' ? migratedTts.baseUrl : '';
+      const loadedTtsModel = typeof migratedTts.model === 'string' ? migratedTts.model : DEFAULT_TTS.model;
+      const loadedTtsProtocol =
+        migratedTts.protocol === 'mimo-chat-audio' || migratedTts.protocol === 'openai-speech'
+          ? migratedTts.protocol
+          : inferTtsProtocol(loadedTtsBase, loadedTtsModel);
       settings = Object.freeze(
         validateSettings(
           persistedSchema.parse({
@@ -503,6 +673,7 @@ export function createAiConfig(home: string): AiConfigStore {
             profiles: builtinProfiles(),
             ...(isRecord(migrated) ? migrated : {}),
             asr: { ...DEFAULT_ASR, ...migratedAsr, protocol: loadedAsrProtocol },
+            tts: { ...DEFAULT_TTS, ...migratedTts, protocol: loadedTtsProtocol },
           }),
           DEFAULT_AI_SETTINGS,
         ),

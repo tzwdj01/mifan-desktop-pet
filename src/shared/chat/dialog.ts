@@ -66,8 +66,29 @@ function bindDismiss(root: HTMLElement, isClosed: () => boolean, onDismiss: () =
   };
 }
 
+/** 弹窗内语音识别完成后是否自动发送（缺省跟随配置：默认 true）。 */
+let defaultVoiceAutoSend: boolean | undefined;
+let autoSendConfigPromise: Promise<void> | null = null;
+
+/** 同步全局「语音识别完成后自动发送」开关。 */
+export function setChatVoiceAutoSend(enabled: unknown): void {
+  defaultVoiceAutoSend = enabled !== false;
+}
+
+function resolveVoiceAutoSend(baseUrl: string): void {
+  if (defaultVoiceAutoSend !== undefined || autoSendConfigPromise !== null || typeof fetch !== 'function') return;
+  const configUrl = baseUrl.replace(/\/chat$/, '') + '/config';
+  autoSendConfigPromise = fetch(configUrl, { cache: 'no-store' })
+    .then((res) => (res.ok ? res.json() : null))
+    .then((body) => {
+      const raw = (body as { main?: { voiceAutoSend?: unknown } } | null)?.main?.voiceAutoSend;
+      if (typeof raw === 'boolean') defaultVoiceAutoSend = raw;
+    })
+    .catch(() => undefined);
+}
+
 /** 回车发送：成功后回调、失败把原因写进 err 行，不伪造回复。 */
-function bindSend(binding: SendBinding): void {
+function bindSend(binding: SendBinding): () => void {
   let sending = false;
   const doSend = (): void => {
     if (binding.isClosed() || sending) return;
@@ -107,6 +128,7 @@ function bindSend(binding: SendBinding): void {
     e.preventDefault();
     if (action === 'send') doSend();
   });
+  return doSend;
 }
 
 /**
@@ -144,6 +166,8 @@ export interface ChatDialogOptions {
    * 给了也用不上时（环境不能录音）按钮不出现，见 createChatDom。
    */
   hearUrl?: string;
+  /** 语音识别完成后是否自动提交发送（缺省读取配置 defaultVoiceAutoSend，默认 true）。 */
+  voiceAutoSend?: boolean;
 }
 
 /** 挂载一个对话输入弹窗（两端共用；位置为视口坐标，超出 clamp 矩形自动夹回）。
@@ -173,17 +197,19 @@ export function mountChatDialog(opts: ChatDialogOptions): ChatDialogMount {
 
   let closed = false;
   let unbindDismiss = (): void => {};
+  let unbindAutoSend = (): void => {};
   const close = (): void => {
     if (closed) return;
     closed = true;
     unbindDismiss();
+    unbindAutoSend();
     dom.dispose();
     dom.clearAttach();
     root.remove();
     if (onClose) onClose();
   };
   unbindDismiss = bindDismiss(root, () => closed, close);
-  bindSend({
+  const triggerSend = bindSend({
     input,
     err,
     url: withPet,
@@ -196,6 +222,19 @@ export function mountChatDialog(opts: ChatDialogOptions): ChatDialogMount {
     isEncoding: () => dom.isEncoding(),
     notify: (text) => dom.flash(text),
   });
+  if (opts.voiceAutoSend === undefined && defaultVoiceAutoSend === undefined) {
+    resolveVoiceAutoSend(baseUrl);
+  }
+  const shouldAutoSend = (): boolean =>
+    opts.voiceAutoSend !== undefined ? opts.voiceAutoSend === true : defaultVoiceAutoSend !== false;
+  const onHearDone = (): void => {
+    if (closed || !shouldAutoSend()) return;
+    void Promise.resolve().then(() => {
+      if (!closed && input.value.trim() !== '') triggerSend();
+    });
+  };
+  input.addEventListener('dsh-pet-hear-done', onHearDone);
+  unbindAutoSend = () => input.removeEventListener('dsh-pet-hear-done', onHearDone);
   // 截屏按钮的接线在 dom 里（依赖注入的 capture），这里只负责发送与关闭
 
   dom.resizeInput(); // append 后再量一次（此时样式已生效）

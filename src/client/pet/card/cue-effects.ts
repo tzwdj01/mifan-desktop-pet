@@ -75,6 +75,7 @@ export function createCueEffects(rt: CueEffectsRuntime) {
       const percent = balancePercent(balance);
       // 自动轮询的弹出门槛：内置形态要求有百分比；custom 不看百分比，内容由第三方设计。
       if (balanceManual || percent !== undefined || balance.shape === 'custom') hub.bubbles.showBalance();
+      if (hub.showcaseActive?.() === true) return; // 全动作演示期间不抢动画
       if (!cfg.balanceEnabled) return; // 档位动画只属于启用余额的宠物。
       if (percent === undefined) return; // 当前数据源没有百分比语义，不触发档位动画。
       const pool = hub.anims().events?.balance;
@@ -172,6 +173,7 @@ export function createCueEffects(rt: CueEffectsRuntime) {
       else hub.roam.clearTimer();
       // 只在状态变化时点亮或收起气泡：同状态后续 tick 不重新点亮已自动收起的终态气泡。
       if (stateChanged) hub.bubbles.lightWork(terminal);
+      if (hub.showcaseActive?.() === true) return; // 全动作演示期间仅更新工作状态快照与文本，不抢动画
       // 循环语义：终态播一遍；非终态单候选无限循环，多候选播一遍后由播完判定轮换。
       const rotating = !terminal && Array.isArray(slot) && slot.length > 1;
       card.actions.setOnce(terminal || rotating);
@@ -206,6 +208,7 @@ export function createCueEffects(rt: CueEffectsRuntime) {
       // url 形态只插播一段：停漫游、换源播一次，播完由播完判定回正常动画链；
       // 不走菜单动作——裸地址没有文字类、移动类这些属性。
       if (animCue.url !== undefined) {
+        hub.stopShowcase?.(false);
         hub.stopMotion();
         hub.ownAnim.setCueUrl(animCue.url);
         card.actions.setOnce(true);

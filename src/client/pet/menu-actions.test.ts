@@ -69,13 +69,33 @@ describe('createMenuActions —— 内置动作', () => {
     actions.run({ label: '显示位置', action: 'set-display' } as MenuLeaf);
     assert.deepEqual(calls, []);
   });
+
+  test('全动作演示开关：交给 toggleShowcase；睡着时仍按打扰动作拒绝', () => {
+    const { actions, calls } = harness({
+      toggleShowcase: () => calls.push('toggleShowcase'),
+    });
+    actions.run({ label: '演示全部动作', action: 'showcase-toggle' } as MenuLeaf);
+    assert.deepEqual(calls, ['toggleShowcase']);
+
+    const asleep = harness({
+      sleeping: () => true,
+      say: (text) => calls.push('say:' + text),
+      sleepRefuseTexts: () => ['我在睡'],
+      toggleShowcase: () => calls.push('shouldNotRun'),
+    });
+    asleep.actions.run({ label: '演示全部动作', action: 'showcase-toggle' } as MenuLeaf);
+    assert.equal(calls.includes('shouldNotRun'), false);
+    assert.equal(calls.includes('say:我在睡'), true);
+  });
 });
 
 describe('createMenuActions —— 点播动画', () => {
-  test('普通动画：停走位后纯播放，并把点播编号带上', () => {
-    const { actions, calls } = harness();
+  test('普通动画：停演示、停走位后纯播放，并把点播编号带上', () => {
+    const { actions, calls } = harness({
+      stopShowcase: () => calls.push('stopShowcase'),
+    });
     actions.run({ label: 'idle1', anim: 'idle1' } as MenuLeaf, 'pb-1');
-    assert.deepEqual(calls, ['stopMove', 'playOnce:idle1:pb-1']);
+    assert.deepEqual(calls, ['stopShowcase', 'stopMove', 'playOnce:idle1:pb-1']);
   });
 
   test('移动动画：走位接管，不换视频源；点播如实回 failed/busy', () => {

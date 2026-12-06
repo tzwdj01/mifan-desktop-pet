@@ -5,16 +5,23 @@
  * 必须始终成立：设置读不安全时整体失败，不顺势启用环境里的旧凭据。
  * @module dsh-pet/src/standalone/ai-provider/create
  */
+import { createHash } from 'node:crypto';
+import { mkdir, rename, writeFile } from 'node:fs/promises';
+import { extname, join } from 'node:path';
 import { type StandaloneLogger } from '../context.ts';
 import { createAiConfig, type StandaloneAiSettings, type StandaloneAiPublicSettings } from '../ai-config.ts';
 import {
   BUILTIN_ASR_PRESETS,
   BUILTIN_SERVICES,
+  BUILTIN_TTS_PRESETS,
   CUSTOM_SERVICE,
+  MIMO_TTS_VOICES,
   builtinService,
   inferAsrProtocol,
+  inferTtsProtocol,
   sameEndpoint,
   type AsrProtocol,
+  type TtsProtocol,
 } from '../services.ts';
 import type {
   AiRuntime,
@@ -26,6 +33,11 @@ import type {
 import { PROVIDER } from './limits.ts';
 import { discoverModels } from './list-models.ts';
 import { testOpenAiAsrConnection } from '../../host/voice/builtin-openai-asr.ts';
+import {
+  testCustomTtsSynthesis,
+  type CustomTtsConfig,
+  type CustomTtsProtocol,
+} from '../../host/voice/builtin-custom-tts.ts';
 import { queryStandaloneBalance } from './balance.ts';
 import { createTextStream } from './stream.ts';
 import { testAiConnection } from './test-connection.ts';
@@ -46,8 +58,19 @@ const SERVICE_CATALOG = [
  */
 function withCatalog<T extends StandaloneAiPublicSettings>(
   settings: T,
-): T & { services: typeof SERVICE_CATALOG; asrPresets: typeof BUILTIN_ASR_PRESETS } {
-  return { ...settings, services: SERVICE_CATALOG, asrPresets: BUILTIN_ASR_PRESETS };
+): T & {
+  services: typeof SERVICE_CATALOG;
+  asrPresets: typeof BUILTIN_ASR_PRESETS;
+  ttsPresets: typeof BUILTIN_TTS_PRESETS;
+  mimoVoices: typeof MIMO_TTS_VOICES;
+} {
+  return {
+    ...settings,
+    services: SERVICE_CATALOG,
+    asrPresets: BUILTIN_ASR_PRESETS,
+    ttsPresets: BUILTIN_TTS_PRESETS,
+    mimoVoices: MIMO_TTS_VOICES,
+  };
 }
 
 /** 按规则解析生效的 ASR 地址、协议与密钥：只要显式填了 asr.baseUrl，就绝不借用对话侧 cur.apiKey。 */
@@ -96,6 +119,110 @@ function resolveEffectiveAsr(
     apiKey,
     missingExplicitKey,
   };
+}
+
+const MAX_TTS_SAMPLE_BYTES = 5 * 1024 * 1024;
+
+/** 按规则解析生效的自定义 TTS 地址、协议与密钥（开启沿用且地址留空或与 ASR 同源时复用 ASR 端点与密钥）。 */
+export function resolveEffectiveTts(
+  cur: Readonly<StandaloneAiSettings>,
+  override?: {
+    protocol?: CustomTtsProtocol;
+    useAsrConfig?: boolean;
+    baseUrl?: string;
+    model?: string;
+    voice?: string;
+    stylePrompt?: string;
+    referenceAudioPath?: string;
+    format?: 'wav' | 'mp3';
+    apiKey?: string;
+  },
+): CustomTtsConfig {
+  const useAsr = typeof override?.useAsrConfig === 'boolean' ? override.useAsrConfig : cur.tts.useAsrConfig;
+  const savedBase = cur.tts.baseUrl.trim();
+  const explicitBase = typeof override?.baseUrl === 'string' ? override.baseUrl.trim() : savedBase;
+  const effectiveAsr = resolveEffectiveAsr(cur);
+  const asrBase = effectiveAsr.baseUrl.trim();
+  const borrowAsr = useAsr && (explicitBase === '' || (asrBase !== '' && sameEndpoint(explicitBase, asrBase)));
+  const baseUrl = borrowAsr && explicitBase === '' ? asrBase : explicitBase;
+  const model = (typeof override?.model === 'string' ? override.model.trim() : cur.tts.model.trim()) || 'mimo-v2.5-tts';
+  const voice = (typeof override?.voice === 'string' ? override.voice.trim() : cur.tts.voice.trim()) || 'mimo_default';
+  const stylePrompt = typeof override?.stylePrompt === 'string' ? override.stylePrompt : cur.tts.stylePrompt;
+  const referenceAudioPath =
+    typeof override?.referenceAudioPath === 'string'
+      ? override.referenceAudioPath.trim()
+      : cur.tts.referenceAudioPath.trim();
+  const format = override?.format === 'mp3' || override?.format === 'wav' ? override.format : cur.tts.format;
+  const draftKey = typeof override?.apiKey === 'string' ? override.apiKey.trim() : '';
+  const sameSavedTtsTarget = !override?.baseUrl || !savedBase || sameEndpoint(explicitBase, savedBase);
+  const storedTtsKey = sameSavedTtsTarget ? cur.tts.apiKey.trim() : '';
+  const apiKey = draftKey || (borrowAsr ? storedTtsKey || effectiveAsr.apiKey.trim() : storedTtsKey);
+  const missingExplicitKey = explicitBase.length > 0 && !borrowAsr && apiKey.length === 0;
+  const protocol: TtsProtocol =
+    override?.protocol ??
+    (typeof override?.baseUrl === 'string' || typeof override?.model === 'string'
+      ? inferTtsProtocol(baseUrl, model)
+      : (cur.tts.protocol ?? inferTtsProtocol(baseUrl, model)));
+  return {
+    enabled: cur.tts.enabled,
+    protocol,
+    baseUrl,
+    model,
+    voice,
+    stylePrompt,
+    referenceAudioPath,
+    format,
+    apiKey,
+    missingExplicitKey,
+  };
+}
+
+/** 校验并原子保存音色克隆参考音频样本到 `<home>/dsh-pet/tts-samples/ref-<sha256_12>.<ext>`。 */
+async function saveTtsSampleFile(
+  home: string,
+  input: { fileName: string; dataBase64: string },
+): Promise<{ ok: true; path: string; fileName: string; bytes: number } | { ok: false; message: string }> {
+  const rawData = typeof input.dataBase64 === 'string' ? input.dataBase64.trim() : '';
+  const stripped =
+    rawData.startsWith('data:') && rawData.includes(',') ? rawData.slice(rawData.indexOf(',') + 1) : rawData;
+  const cleanB64 = stripped.replace(/\s+/g, '');
+  if (!cleanB64) return { ok: false, message: '参考音频内容不能为空' };
+  const buf = Buffer.from(cleanB64, 'base64');
+  if (buf.length === 0) return { ok: false, message: '参考音频解码失败' };
+  if (buf.length > MAX_TTS_SAMPLE_BYTES) {
+    return { ok: false, message: '参考音频不能超过 5 MiB' };
+  }
+  const isWavMagic =
+    buf.length >= 12 &&
+    buf[0] === 0x52 &&
+    buf[1] === 0x49 &&
+    buf[2] === 0x46 &&
+    buf[3] === 0x46 &&
+    buf[8] === 0x57 &&
+    buf[9] === 0x41 &&
+    buf[10] === 0x56 &&
+    buf[11] === 0x45;
+  const isMp3Magic =
+    (buf.length >= 3 && buf[0] === 0x49 && buf[1] === 0x44 && buf[2] === 0x33) ||
+    (buf.length >= 2 && buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0);
+  const lowerExt = extname(typeof input.fileName === 'string' ? input.fileName : '').toLowerCase();
+  let resolvedExt: 'wav' | 'mp3' | undefined;
+  if (isWavMagic) resolvedExt = 'wav';
+  else if (isMp3Magic) resolvedExt = 'mp3';
+  else if (lowerExt === '.wav') resolvedExt = 'wav';
+  else if (lowerExt === '.mp3') resolvedExt = 'mp3';
+  if (!resolvedExt) {
+    return { ok: false, message: '仅支持 WAV 或 MP3 格式的参考音频' };
+  }
+  const sha12 = createHash('sha256').update(buf).digest('hex').slice(0, 12);
+  const savedName = `ref-${sha12}.${resolvedExt}`;
+  const samplesDir = join(home, 'dsh-pet', 'tts-samples');
+  await mkdir(samplesDir, { recursive: true });
+  const targetPath = join(samplesDir, savedName);
+  const partPath = `${targetPath}.part.${process.pid}.${Date.now()}`;
+  await writeFile(partPath, buf);
+  await rename(partPath, targetPath);
+  return { ok: true, path: targetPath, fileName: savedName, bytes: buf.length };
 }
 
 /**
@@ -184,13 +311,14 @@ export function createStandaloneAi(
       runtime.ready() && !signal?.aborted && provider === PROVIDER && model === modelOf()
         ? { id: model, name: model }
         : undefined,
-    stream: createTextStream(runtime),
+    stream: createTextStream(runtime, dependencies.attachments),
     getSettings: () => withCatalog(store.publicSettings()),
     saveSettings: async (input) => withCatalog(await saveSettings(runtime, store, input)),
     isReady: () => runtime.ready(),
     balanceAuth: () => ({ provider: store.current().service, apiKey: store.current().apiKey }),
     deepseekKey: () => store.current().deepseekApiKey,
     asrConfig: () => resolveEffectiveAsr(store.current()),
+    ttsConfig: () => resolveEffectiveTts(store.current()),
     testAsrConnection: (input) => {
       if (runtime.disposed) return Promise.resolve({ ok: false, message: '服务已关闭' });
       const effective = resolveEffectiveAsr(store.current(), input);
@@ -202,6 +330,15 @@ export function createStandaloneAi(
         log: logger,
         fetchImpl: dependencies.fetch,
       });
+    },
+    testTtsConnection: (input) => {
+      if (runtime.disposed) return Promise.resolve({ ok: false, message: '服务已关闭' });
+      const effective = resolveEffectiveTts(store.current(), input);
+      return testCustomTtsSynthesis(effective, input.text, dependencies.fetch);
+    },
+    saveTtsSample: (input) => {
+      if (runtime.disposed) return Promise.resolve({ ok: false, message: '服务已关闭' });
+      return saveTtsSampleFile(home, input);
     },
     testConnection: (input) =>
       runtime.disposed

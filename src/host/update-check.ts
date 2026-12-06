@@ -9,12 +9,13 @@
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { BRAND_GITHUB_OWNER, BRAND_GITHUB_REPO, BRAND_PRODUCT_NAME } from '../shared/brand.ts';
 
 /** GitHub 仓库属主。 */
-export const GITHUB_OWNER = 'tzwdj01';
+export const GITHUB_OWNER = BRAND_GITHUB_OWNER;
 
 /** GitHub 仓库名。 */
-export const GITHUB_REPO = 'mifan-desktop-pet';
+export const GITHUB_REPO = BRAND_GITHUB_REPO;
 
 /** GitHub Releases 最新版本接口。 */
 export const RELEASES_API_URL = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
@@ -275,7 +276,7 @@ export function createUpdateChecker(options: UpdateCheckerOptions): UpdateChecke
         method: 'GET',
         headers: {
           Accept: 'application/vnd.github+json',
-          'User-Agent': `MifanPet/${currentVersion}`,
+          'User-Agent': `${BRAND_PRODUCT_NAME}/${currentVersion}`,
         },
         signal: AbortSignal.timeout(8000),
       });
@@ -283,7 +284,9 @@ export function createUpdateChecker(options: UpdateCheckerOptions): UpdateChecke
         const message =
           response.status === 403 || response.status === 429
             ? 'GitHub 接口触发限流，请稍后再试或直接打开发布页'
-            : `检查更新失败（HTTP ${response.status}）`;
+            : response.status === 404
+              ? '仓库暂未发布线上正式版本，请稍后再试或查看发布页'
+              : `检查更新失败（HTTP ${response.status}）`;
         return recordOutcome({
           ok: false,
           currentVersion,

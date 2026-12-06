@@ -198,13 +198,14 @@ export function createVoiceService(options: {
       return { ok: false, result: { ok: false, reason: 'bad-request', message: `voice not found: ${limitedId}` } };
     }
     const format = resolved.provider.format ?? 'mp3';
+    const fingerprint = resolved.provider.cacheFingerprint?.();
     return {
       ok: true,
       text,
       rate,
       resolved,
       format,
-      target: cachePath(userRoot, cacheKey(limitedId, rate, text), format),
+      target: cachePath(userRoot, cacheKey(limitedId, rate, text, fingerprint), format),
       contentType: FORMAT_INFO[format].mime,
     };
   }

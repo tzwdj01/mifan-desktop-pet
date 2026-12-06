@@ -65,6 +65,26 @@ contextBridge.exposeInMainWorld('petBridge', {
   ensureMicPermission() {
     return ipcRenderer.invoke('pet:ensure-mic-permission');
   },
+  // 同步全局语音快捷键配置，返回 { ok, conflict, accelerator }。
+  syncVoiceHotkey(cfg) {
+    return ipcRenderer.invoke('pet:sync-voice-hotkey', cfg);
+  },
+  // 通知主进程是否正在全局语音录音（仅录音中临时注册 Escape 取消）。
+  setVoiceHotkeyRecording(active) {
+    ipcRenderer.send('pet:voice-hotkey-recording', !!active);
+  },
+  // 监听全局语音快捷键触发（{ action: 'toggle' | 'cancel' }）。
+  onGlobalVoiceTrigger(cb) {
+    const listener = (_e, payload) => cb(payload);
+    ipcRenderer.on('pet:global-voice-trigger', listener);
+    return () => ipcRenderer.removeListener('pet:global-voice-trigger', listener);
+  },
+  // 监听全局语音快捷键注册冲突（{ accelerator }）。
+  onVoiceHotkeyConflict(cb) {
+    const listener = (_e, payload) => cb(payload);
+    ipcRenderer.on('pet:voice-hotkey-conflict', listener);
+    return () => ipcRenderer.removeListener('pet:voice-hotkey-conflict', listener);
+  },
   // 托盘「检查更新」触发主宠渲染端执行一次强制检查。
   onCheckUpdate(cb) {
     ipcRenderer.on('pet:tray-check-update', () => cb());
