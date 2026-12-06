@@ -2,6 +2,34 @@
 
 All notable changes to **米饭桌宠（Mifan Desktop Pet）** are documented in this file.
 
+## [1.4.0] - 2026-12-06
+
+### Added
+
+- **全局语音快捷键与前端 VAD 自动停录 / 自动发送**：
+  - 新增桌面端全局语音快捷键（默认 `Alt+Space`，支持设置页自定义与开关），无需打开聊天窗或抢占焦点即可在桌宠气泡内实时录音、`Esc` 一键取消，并在快捷键冲突时给出气泡提示。
+  - 新增前端能量检测静音自动停录（支持 `vad` 自动静音停录与 `toggle` 再次按键停录双模式，静音时长 `500–4000ms` 可调）及录音识别完成后自动发送（`voiceAutoSend`）。
+- **自定义 TTS 与小米 MiMo 音色克隆（兼容 OpenAI `/v1/audio/speech`）**：
+  - 新增自定义语音合成服务（`src/host/voice/builtin-custom-tts.ts`），支持小米 MiMo 音色克隆（上传 3–10 秒 WAV/MP3 音频样本，HTTP 入口放宽至 8 MiB）及任意 OpenAI 兼容 `/v1/audio/speech` 服务，配套连通性测试接口（`POST /standalone-ai/test-tts`）与样本上传接口（`POST /standalone-ai/tts-sample`）。
+  - 扩展 Edge 免费音色库（新增 `zh-TW-HsiaoChenNeural`、`en-US-AnaNeural`、`en-US-JennyNeural`，保持默认 `zh-CN-XiaoyiNeural`），并新增手动点击气泡独立语音开关（`voiceManualWhisperEnabled`）。
+- **独立版多模态图片附件**：
+  - 新增独立版图片附件存储模块（`src/standalone/attachments.ts`，落盘于 `~/.dsh/dsh-pet/`），补齐 OpenAI 与 Anthropic 兼容协议的多模态图文消息拼装，并对非视觉模型返回友好提示；前端粘贴/选图/截图对话端到端打通。
+- **Antigravity 会话只读监听器**：
+  - 新增被动只读 Antigravity 会话监听器（`src/host/antigravity-watch.ts`），与 Codex 监听共存并在设置页支持独立开关（`antigravityWatchEnabled`）与遥测状态展示。
+- **「演示全部动作」全动作轮播模式（桌面端 + 网页端）**：
+  - 右键菜单新增「演示全部动作」，按分类与状态顺序轮播所有已就绪动作，并在气泡内提供实时进度展示与控制按钮。
+- **两级可折叠设置页导航与功能卡片**：
+  - 将设置页侧边栏升级为两级折叠分组导航，新增自定义 TTS / 音色克隆、全局语音快捷键 / VAD / 手动气泡语音、Antigravity 监听开关等配置卡片，完整保留米饭原有中性蓝灰主题、应用内热更新与 DeepSeek 联网搜索设置。
+- **1900–2100 年二十四节气天文历法**：
+  - 新增精确节气历法模块（`src/host/time-context/solar-terms.ts`），接入时间上下文与 `actionPacks.festival: "auto"`，与米饭现有 6 套节日动画协同生效。
+- **本地开发热更新叠加脚本与 Retina `@2x` 猫爪光标**：
+  - 新增 `npm run hot-update:apply` / `hot-update:status` / `hot-update:clear`（`scripts/apply-local-hot-update.mjs`），可直接向 `~/.dsh/dsh-pet/hot-update/` 写入本地覆写包免重装调试。
+  - 新增统一品牌常量模块（`src/shared/brand.ts`）、GitHub Release 404 更新检查友好提示，以及 64×64 HiDPI 猫爪光标（`assets/pic/cursor-grab@2x.png`、`cursor-grabbing@2x.png` + `image-set`）。
+
+### Fixed
+
+- **修复自定义 TTS 音色样本上传请求体上限冲突**：为 `POST /standalone-ai/tts-sample` 单独放宽 HTTP 请求体上限至 `8 MiB`（`MAX_TTS_SAMPLE_REQUEST_BYTES`），避免 6–10 秒高码率 WAV 样本（Base64 编码后大于 1 MiB）在路由层误触发 `413`。
+
 ## [1.3.3] - 2026-12-04
 
 ### Added
